@@ -1,5 +1,5 @@
 # 重复代码模式活账本（Living Ledger）
-> **版本**：v2.9.67 | **最后更新**：2026-11-15 | **性质**：动态账本，取代 v1.0 静态清单
+> **版本**：v2.9.70 | **最后更新**：2026-11-25 | **性质**：动态账本，取代 v1.0 静态清单
 >
 > 本账本为"重复代码/重复实现"问题的唯一事实来源。凡新增/关闭/降级条目，必须在此登记并附证据与验证命令。
 >
@@ -1139,6 +1139,56 @@
 - **验证命令**：`rg -n "el-pagination" vue-assetmanagement/src/views/{ContactsView,NotificationList}.vue vue-assetmanagement/src/views/system/{AuthUserManage,RoleManage}.vue` → 0 命中；`npm run test:coverage`（274 files / 2697 tests，exit 0）+ `npm run test:mutate`（85.75 ≥80）。
 - **登记日期**：2026-11-13 | 关联：**B-41**；C-19（底座降级）；A-50（页容量选项双源先例）；merge-audit-112 M-15；批次 4。
 
+### A-59. 【关闭 2026-11-25】View 层 17 处内联过滤下沉 Selector 单源（codegraph-audit A-01/A-02 → M-LAY-01/02，批次 4 分层治理；BR-1/DR-3）
+- **状态**：✅ 已关闭 | 关闭日期：2026-11-25
+- **判定**：① out_asset_view.py:106-107 状态过滤紧邻已下沉的关键词过滤（:104），View 层手写 ORM 链自相矛盾（A-01）；② 6 个 View 共 16 处内联 `.filter()`/`.count()`（日期区间/approval_status/SN/recordcode），查询条件未收敛 Selector，且 `approval_status="pending"` 硬编码违反 BR-3 枚举约束（A-02）。
+- **口径**：总量 17 处 = 9 处可见性检查（收敛至 `AssetSelector.exists_by_code_for_user` bool 语义 / `get_visible_asset_by_code` 对象语义两入口）+ 8 处其它过滤点（各自 `apply_*` 唯一实现）；`AssetSelector.exists_by_code`（asset_selector.py:90 全局唯一性校验行级豁免）保持不 scoped 化。
+- **修复内容**：6 个 Selector 新增 9 个方法（asset_selector ×4、out/waste/recycle/damaged/hard_disk_sn 各 1-2 个，均「空值短路 + 原谓词逐字保留」）；8 个 View 改参数透传（out/waste/recycle/damaged/hard_disk_sn/asset/_lifecycle_base/repair）。
+- **验证命令**：先红 ×3（8 failed + 1 error，红因 AttributeError/ModuleNotFoundError/断言）→ `pytest apps/assetmanagement/tests/test_selector_apply_helpers.py -q`（7 passed）；`grep get_queryset_for_user(request.user).filter` views → 0 命中；全量 `pytest -q` **2590 passed**；`ruff check .` 0 错误；G-0~G-8 PASS；`makemigrations --dry-run` No changes；OpenAPI 基线空 diff。
+- **回滚风险**：低——纯谓词搬运，`_scoped(get_assets_for_list())` ≡ `get_queryset_for_user(user)` 同构已证；回滚 revert 对应 commit 即可。
+- **登记日期**：2026-11-25 | 来源：codegraph-audit A-01/A-02（批次 4 分层治理）| 关联：**A-60/A-61**（同批分层项）
+
+### A-60. 【关闭 2026-11-25】Department.save 缓存失效抽至域内 utils，消除 Model→Service 私有依赖（codegraph-audit A-03 → M-LAY-03，批次 4）
+- **状态**：✅ 已关闭 | 关闭日期：2026-11-25
+- **判定**：`usermanagement/models.py:102-109` Department.save() 延迟 import `DepartmentService._collect_ancestor_recordcodes` / `_invalidate_ancestors_cache` 两个私有方法，Model→Service 方向倒置。
+- **修复内容**：新增 `apps/usermanagement/utils/department_cache.py`（缓存键/祖先收集/批量失效三函数唯一实现，DR-4 域专用落位，函数体内延迟 import Department 防环）；Model.save 与 Service 两个私有方法均改委托；logger 名保持 `apps.usermanagement.services.department_service`（BF-160/M-47 caplog 断言不变）。
+- **验证命令**：先红 → `pytest apps/usermanagement/tests/test_department_cache.py -q`（1 passed，patch.dict 隔离 Service 模块仍失效成功）；`pytest apps/usermanagement/tests/test_department_service.py -q`（39 passed）；`grep "from apps.usermanagement.services" apps/usermanagement/models.py` → 0 命中。
+- **回滚风险**：低。
+- **登记日期**：2026-11-25 | 来源：codegraph-audit A-03（批次 4 分层治理）
+
+### A-61. 【关闭 2026-11-25】audit 顶层 services 导入消除，入口次序敏感环切断（codegraph-audit A-04 → M-LAY-04，批次 4）
+- **状态**：✅ 已关闭 | 关闭日期：2026-11-25
+- **判定**：`audit.py:33` 顶层 import OperationLogService，经 `services/__init__.py:30` → `asset_service.py:14`（顶层 `from ...audit import AuditLogger`）构成导入期环，任何顶层 import 顺序变动可引爆 ImportError。
+- **修复内容**：audit.py 改 `_operation_log_service()` 函数体内延迟获取，10 个调用点全部改走；`unregisteredasset/handlers.py` M-16 workaround（强制加载链）拆除；`core/tests/test_audit_write_failure.py` isort:off 导入锁拆除；新增 AST 静态护栏 `core/tests/test_audit_import_order.py`（模块级 services 导入零命中结构门）。
+- **验证命令**：先红（`offenders == []` 断言失败命中 `operation_log_service`）→ `pytest core/tests/test_audit_import_order.py core/tests/test_audit_write_failure.py -q`（9 passed）；冷导入 audit 不再触碰半初始化回边。
+- **回滚风险**：低——护栏测试会把环再引爆为红。
+- **登记日期**：2026-11-25 | 来源：codegraph-audit A-04（批次 4 分层治理）| 关联：M-16（前序 workaround）
+
+### A-62. 【关闭 2026-11-25】lazyLoadDirective 观察者泄漏 + 旧 src 闭包回写竞态（codegraph-audit FE-01 → M-FE-01，批次 5）
+- **状态**：✅ 已关闭 | 关闭日期：2026-11-25
+- **判定**：`src/utils/Image.ts` 的 lazyLoadDirective 两项真实缺陷——① 只有 `mounted` 无 `unmounted`，元素经 v-if/列表项销毁后 IntersectionObserver 不断开（泄漏）；② `mounted` 回调闭包捕获旧 src，`updated` 直改 `img.src` 但未重建 observer，元素入视口时**旧 src 回写覆盖新值**（竞态，Image.spec.ts 先红用例实证 `expected new.jpg / received old.jpg`）。
+- **修复内容**：重写为双 WeakMap 单源（`observers` el→observer / `sources` el→当前生效 src）：`mounted` 记录 src→置占位图→建 observer；`updated` 三分支（空值释放置占位 / 同值短路 / 释放旧 observer→置占位→重建）；回调经 `entry.target` 只释放自己（作用于本闭包 observer，不影响重建的新 observer），写 src 前读 `sources` 当前值——迟到回调也写新值，竞态从根上消除；`unmounted` 断开并清两表。
+- **先红后绿**：新 Image.spec.ts（观察者实例数组 mock）对旧实现先红 **5 failed | 4 passed**（unmounted 缺失 / src 变更不重建 / 竞态旧回调回写旧值等）→ 重写后 **9 passed**。
+- **验证命令**：`npx vitest run src/utils/__tests__/Image.spec.ts`（9 passed）；`npm run test:coverage` exit 0。
+- **登记日期**：2026-11-25 | 来源：codegraph-audit FE-01（批次 5 前端正确性）
+
+### A-63. 【关闭 2026-11-25】实体批量删除三套重复实现收敛 useEntityBatchDelete 单源 + 连点守卫（codegraph-audit FE-02 → M-FE-02，批次 5；DR-1 + CT-4）
+- **状态**：✅ 已关闭 | 关闭日期：2026-11-25
+- **判定**：批量删除「预检→confirm→removeBatch→清选刷新」流程存在**三套独立实现**（11 个 Details inline handler / useAssetLifecycleActions / useDepartmentEmployeeActions），均无 in-flight 守卫——连点叠加确认框并对已删编码重复发 `batch_delete`，产生 `fail_items` 误报（同型一次清，DR-1）。
+- **口径（17 个批删入口 + 2 个组件防重点）**：11 inline Details（Contract / AssetContent 平铺 / AssetType / Department / Damaged / HardDiskSN / Unregistered / User / Recycle / Out / Storage）+ 分组 `handleDeleteGroup`（AssetContentDetails）+ 4 个生命周期视图（Broken/Lost/Found/Repair 经 useAssetLifecycleActions）+ 部门员工列表（经 useDepartmentEmployeeActions）= **17 入口**；GroupedAssetTable（组删除按钮 `batchDeleting` disabled 防重）/ AssetTypeChildList（批删按钮 `:loading` 防重）= **2 组件防重点**。原「16+2」表述作废。
+- **修复内容**：新建 `src/composables/useEntityBatchDelete.ts`（82 逻辑行，唯一实现）：预检（空选择/缺 id，`null` 静默保留 AssetTypeDetails 现状）→ guard 置位（confirm 之前）→ confirm → removeBatch → onSuccess → clearSelection → refresh → finally 复位；双击第二次调用在 guard 处直接返回；取消值集合（分组 ['cancel','close']）命中直接返回；配置化逐字保留各入口差异（getIds 五种取键 recordcode/employee_jobcode/type_code/asset_code/asset_codes、缺码文案、confirm 文案、onSuccess/onError 出口含 User 的 showErrorMessage）。useAssetLifecycleActions（unknown[] 薄包装，返回新增 `isBatchDeleting`）与 useDepartmentEmployeeActions（删本地 ref，语义扩为全程挂起）委托之；11 inline Details 全改配置调用 + 按钮 `:loading`；4 生命周期视图按钮 `:loading`；OperationLogDetails 注释块注明不计入口、解注释须走单源。
+- **先红后绿（CT-4 回归屏障）**：`ContractDetails.batchDelete.spec.ts` 对重构前 inline 实现先红（连点两次 `confirm` 调用 2 次 vs 断言 1 次）→ 重构后转绿（confirm/removeBatch 各仅 1 次）。
+- **验证命令**：定向 vitest（useEntityBatchDelete 16 / useAssetLifecycleActions+integration 22 / useDepartmentEmployeeActions 18 / ContractDetails.batchDelete 1 / Image 9 / GroupedAssetTable+AssetTypeChildList 22）全绿；`npm run type-check` / `npm run lint:ci` / `npm run format:check` 全过；`npm run test:coverage` exit 0（.vue 棘轮只升不降 T14 未回退）；`python ../scripts/check_frontend_invariants.py` PASS（FR-6 composables 58 文件 / 0 超限，新 composable 82 逻辑行 ≤200）。
+- **回滚风险**：低——三套旧实现为纯委托替换，逐字语义保留在配置项；回滚 revert 对应 commit 即可。
+- **登记日期**：2026-11-25 | 来源：codegraph-audit FE-02（批次 5 前端正确性）| 关联：A-62（同批）；entityStoreRequestControl 并发去重非本守卫替代（确认框在请求前串行阶段，双击测试不依赖它）
+
+### A-64. 【关闭 2026-11-26】JSON 往返深拷贝 ×5 收敛 deepClone util 单源（M-HYG-05 → 批次 6；DR-4）
+- **状态**：✅ 已关闭 | 关闭日期：2026-11-26
+- **判定**：表单快照与日志上下文存在 **5 处重复的 `JSON.parse(JSON.stringify(...))`** 内联实现（UnregisteredAssetForm.vue:405 / HardDiskSNForm.vue:350 / DamagedAssetForm.vue:404 / outAssetFormEditLoader.ts:94 / frontendLogSink.ts:206），语义同型（JSON 往返、循环引用抛错、Date→string），无共享 util。
+- **修复内容**：新建 `src/utils/deepClone.ts`（JSON 往返语义逐字等价；**不用 structuredClone**——它会保留 Date/Map 类型，改变 5 处调用点既有语义）；5 处收敛调用，frontendLogSink.ts 保留原 try/catch 与 undefined 回退；新建 `deepClone.spec.ts` 锁定语义（嵌套隔离 / Date→ISO 字符串 / undefined 与函数丢弃 / 循环引用抛错；**期望值一律字面量构造**，禁用 JSON 往返克隆造期望值，防 rg 零残留断言假红）。
+- **验证命令**：`npx vitest run src/utils/__tests__/deepClone.spec.ts`（6 passed）；`rg 'JSON\.parse\(JSON\.stringify' src` → 仅 deepClone.ts 1 处。
+- **登记日期**：2026-11-26 | 来源：merge-audit-2026-11-23 批次 6（Hy DUP-3 → M-HYG-05）| 关联：DR-4
+
 ### D-4. ✅ 已关闭 2026-11-02 —— repair/broken/lost/found 四端点无导出列必 500（前端已接导出按钮）
 - **状态**：✅ 已关闭 | 关闭日期：2026-11-02 | 后端 `ae58902`
 - **判定**：四生命周期端点挂 ExportExcelMixin 但未配置 `export_columns`，权限通过后 `workbook` 生成必 500「未配置导出列」；前端已接导出按钮，用户可触达。
@@ -1298,6 +1348,14 @@
 - **验证命令**：`rg -n "exc_info=True|logger.exception" asset_management_backend/apps/assetmanagement/audit.py asset_management_backend/core/audit_service.py`（本批落地后预期仍命中 3 处，属已登记范围外项，非回归）。
 - **关联**：B-38 / D-12 / D-13 / BF-189；M-03 同族。
 
+### D-15. 【已知发现 2026-11-24】前端回调式 validate 内层提交守卫缺口（13 处，本批不修，后续单独立项）
+- **判定**：重复面/提交防重一致性风险，非当前批次射程。Element Plus `formRef.validate(callback)` 形态全仓 15 处；`AssetForm.vue:350` 早已具备内层 `if (submitting.value) return` 守卫，批次 0 本批补 `ContractPaymentRecord.vue:233` 后为 2 处；余 **13 处**缺内层守卫。顶层 handler 首行放置无法封住 validate 异步回调排队窗口（T0/T1 双点击均见 `submitting=false`），必须与置位紧邻置于回调内（JS 单线程下检查→置位无 await，不可插入）。
+- **位置（13 处，按杠杆排序）**：`useAssetOperationForm.ts:108`（经 8 个资产操作页间接触发，最高杠杆）；`RoleManage.vue:238`；`AuthUserManage.vue:288`；`AssetTypeDetails.vue:321`；`DepartmentForm.vue:180`；`DamagedAssetForm.vue:438`；`ContractForm.vue:435`；`AssetTypeForm.vue:168`；`StorageForm.vue:169`；`RecycleAssetForm.vue:339`；`OutAssetForm.vue:440`；`HardDiskSNForm.vue:398`；`UnregisteredAssetForm.vue:422`。
+- **本批不修依据（范围纪律）**：A+ 射程仅含付款端点防重口径固化与报废白名单收敛；13 处跨全部表单提交语义，统一硬化须单独立项并配套全量组件测试，避免范围蔓延。
+- **修复方向**：后续立 M-FE-xx，逐处内层插入 `if (submitting.value) return`（逐字对齐 `AssetForm.vue:350`，置于 `if (!valid) return` 之后、`submitting.value = true` 之前）；禁止改用顶层 handler 首行形态（会在仓库形成第二种写法，且需额外复位逻辑）。
+- **验证命令**：`rg "\.validate\((async )?\(?valid" vue-assetmanagement/src` → 15 命中；`rg "if \(submitting\.value\) return" vue-assetmanagement/src` → 本批后 2 命中、统一硬化后应为 15 命中。
+- **关联**：批次 0 A+ / M-CONC-03 / M-FE-03；`AssetForm.vue:350` 为既有范式锚点。
+
 ---
 
 ## B-19. 【执行顺序清单】Bug 修复优先级排序（按复杂度分级）
@@ -1382,6 +1440,10 @@
 > 故同表登记；但实现与 CI 归属不同（`ci.yml` 而非 `duplicate-guard.yml`），不可混为一谈。
 
 ## 变更记录
+- **v2.9.71 (2026-11-26)**：批次 6（P3 卫生打包）登记 **A-64**（JSON 往返深拷贝 ×5 收敛 `utils/deepClone.ts` 单源，DR-4）——3 表单快照 + outAssetFormEditLoader + frontendLogSink（保留 try/catch），新建 deepClone.spec 锁定 JSON 语义（期望值字面量，防 rg 假红）；不用 structuredClone（避免改变 Date/Map 既有语义）。同批 M-HYG-01 单例对称 cleanup / M-HYG-02 死注释清理 / M-HYG-03 页容量 DEFAULT_PAGE_SIZE 单源（03a~03d）/ M-HYG-04 保留 Date.now() key 补注释 / M-HYG-06 base.py DRF logger INFO / M-HYG-08 urls docstring 规范指针。验证：定向 vitest 11 文件 113 passed、type-check/lint:ci/format:check 0、rg 零残留、FR-5/6/8 PASS、后端 pytest 2592 passed。
+- **v2.9.70 (2026-11-25)**：批次 5（前端正确性，codegraph-audit FE-01/FE-02）收尾——关闭 **A-62**（lazyLoadDirective 观察者泄漏 + 旧 src 闭包回写竞态，M-FE-01：Image.ts 重写双 WeakMap 单源，先红 5 failed（含竞态实证 `received old.jpg`）→ 绿 9 passed）与 **A-63**（实体批删三套重复实现收敛 useEntityBatchDelete 单源 + 连点守卫，M-FE-02：**17 个批删入口 + 2 个组件防重点**口径锁定，原「16+2」表述作废；ContractDetails 连点先红（confirm 2 次 vs 断言 1 次）→ 重构后绿，CT-4 回归屏障）。M-FE-03 已于批次 0 收口（v2.9.68）不在本批。验证：定向 vitest 全绿（含 useEntityBatchDelete 16 / lifecycle+integration 22 / department 18 / 组件级 22）、type-check/lint:ci/format:check 0、test:coverage exit 0（.vue 棘轮 T14 未回退）、FR 护栏 PASS（新 composable 82 逻辑行 ≤200）。
+- **v2.9.69 (2026-11-25)**：批次 4（后端分层治理）登记 **A-59/A-60/A-61**（View 层 17 处内联过滤下沉 Selector 单源 / Department.save 缓存失效抽 utils 消 Model→Service 倒置 / audit 顶层导入环切断）——本行为头部版本已升而日志缺失的补记（账本状态漂移「日志已记条目未收口」的反向型：条目已记日志漏记）。
+- **v2.9.68 (2026-11-24)**：批次 0（A+ 方案，11 物理文件）收尾登记 **D-15**（前端回调式 validate 内层提交守卫缺口 13 处，本批不修，后续单独立 M-FE-xx）——全仓 15 处回调式 validate，本批前仅 `AssetForm.vue:350` 有内层守卫，本批补 `ContractPaymentRecord.vue:233` 后为 2 处，余 13 处登记待核查；重点 `useAssetOperationForm.ts:108` 经 8 个资产操作页间接触发。同步收口 M-CONC-03（付款端点非幂等口径 docstring 固化 + 特征化用例 + 3 文档 5 行订正，B1 请求级幂等键已否决）与 M-FE-03（报废白名单收敛 `canScrap` 单源，`repairing` 维持排除零语义变化）。零契约变化、零迁移、零 schema 变更、零 [HALT]；文档订正属描述与实现对齐，§5.4 不触发沙盒期。事实校订：逻辑行护栏实测 `contract_service.py` 为 **491**（HEAD 484 → 工作树 491，+7）；文件级口径仅剔除模块 docstring，方法 docstring 计入（`scripts/line_metrics.py`），故新增 8 个物理行扣除 1 个空行后净增 7。仍 <500（余量 9），未触 BR-6 红线。
 - **v2.9.67 (2026-11-15)**：C 区新增 **C-20**（设计签字观察项，状态同步非重复面变更）——hover 上限 ≈3.5:1（亮 4.19/暗 1.31）与登录渐变浅端 ≈2.19:1（现值 4.83）两项结构性遗留，经 2026-11-15 设计签字确认接受现状（`primary-scale-table.md` 签字栏三项勾选），§3.3 防扩散条款不含达标承诺，重开条件「深一档文字或加深 hover 底色」需产品拍板。同步收口：M-07 设计签字落账（BF-192 外部依赖线闭环，`merge-audit-112.md` M-07/C-9 → 已关闭/已签关闭）。零代码改动，护栏不涉及，不触发沙盒期（观察项登记 + 状态同步）。
 
 - **v2.9.66 (2026-11-13)**：批次 4（前端 DRY 重构，merge-audit-112.md 批次 4：M-14→M-13→M-16→M-08→M-11→M-15，方案 v5.2）收尾——关闭 **B-39/B-40/B-41**（→ 归档 A-56/A-57/A-58）：M-14 搜索表单三份拷贝收敛 `types/assetSearch.ts` + `useAssetSearchForm.ts` 单源（`rg "interface SearchForm"` → 0）；M-16 EP 输入框 focus 配色链 ×3 收敛 `@mixin form-input-overrides`（LogIn:401 布局语义降级 C-18）；M-15 分页块 ×4 收敛 `CommonPagination.vue`（底座不接评估降级 C-19）。M-13（四类型迁 `src/types/`，`rg "export (type|interface)" src/components` → 0 + A7 护栏）/ M-08（`resetAppState` 收敛走 setter 单源）/ M-11（`_rowId` 稳定 id，静态两处降级 C-17）属 Vue 反模式与机械迁移，不落 DRY 账本。棘轮上调 [PATCH-FE]（vitest.config.ts .vue 层 40.8/25.9/24.9/41.5 → 42.6/27.8/27.0/43.7，v8 直证基线，[HALT] 经用户批准 2026-11-13）。终态门禁：coverage 274 files / 2697 tests exit 0（整体 62.46%）、mutate 85.75 ≥80、type-check/lint/format 绿、护栏 batch4DryInvariants 15 passed（11 断言 + 4 夹具，零正则）。§5.4 不触发沙盒期（DRY 收敛为既有 DR-1/DR-2 执行，棘轮仅阈值上移）。**B-39/B-40/B-41 登记来源：本批执行对象在账本原 0 命中，依 §1.8 新发现义务登记即关闭；BF-191 见 Bug 修复活账本。**
