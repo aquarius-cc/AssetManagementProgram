@@ -1,5 +1,5 @@
 # 重复代码模式活账本（Living Ledger）
-> **版本**：v2.9.70 | **最后更新**：2026-11-25 | **性质**：动态账本，取代 v1.0 静态清单
+> **版本**：v2.9.72 | **最后更新**：2026-11-26 | **性质**：动态账本，取代 v1.0 静态清单
 >
 > 本账本为"重复代码/重复实现"问题的唯一事实来源。凡新增/关闭/降级条目，必须在此登记并附证据与验证命令。
 >
@@ -1440,6 +1440,7 @@
 > 故同表登记；但实现与 CI 归属不同（`ci.yml` 而非 `duplicate-guard.yml`），不可混为一谈。
 
 ## 变更记录
+- **v2.9.72 (2026-11-26)**：零 Bug 收口批（方案 vFinal 四项拍板）——**D-15** 关闭（14 处提交面双击守卫：validate 回调内首个 await 前同步守卫+置位，submittingLocal 紧贴 try 防提前 return 跳过 finally 锁死表单；Recycle 复用 submitState 零新 ref；AssetTypeDetails.submit.spec 双提交面同 tick 并发双击各仅 1 次）；**BF-209** 收口（test_asset_selector.py 补 _apply_exact_filters 双尝试/category 展开与 combine_search AND 组合 8 例，asset_selector 单文件 86%→89%）；**D-13** ①②③ 收口（probe_database PG 分支 set_config statement_timeout + healthcheck urlopen timeout=3 + check_deploy_invariants 规则⑤ 文本护栏 + 空 REDIS_URL fail-closed 文档化）；**BF-214** 关闭（usermanagement/models.py mypy --strict 2 错：:104 str() 收窄 + :135 recordcode 守卫与既有 path 守卫并存，mypy --strict 全仓 0 错）；**BF-169** 提前加固（gate_recheck 四态 evaluate_summary「CI 汇总」check-run 存在性校验 + 编排护栏断言八作业名一致性 + ci-cd security-gate 补 checks: read）。同批补交 merge-audit 批次 1~5 子模块遗留 WIP（BF-208 / M-PERF-04 / M-CONC-01/02 / M-LAY-01~04 / M-FE-01/02 配套文件）。验证：ruff 全绿、mypy --strict 0 错、选择器整组 131 passed、health 15 passed、部署护栏 18 passed、gate_recheck 11 passed、编排护栏 26 passed、type-check 0 错、受影响前端 spec 8 文件 26 passed；后端全量 pytest 见活账本 BF-214/收口回执。
 - **v2.9.71 (2026-11-26)**：批次 6（P3 卫生打包）登记 **A-64**（JSON 往返深拷贝 ×5 收敛 `utils/deepClone.ts` 单源，DR-4）——3 表单快照 + outAssetFormEditLoader + frontendLogSink（保留 try/catch），新建 deepClone.spec 锁定 JSON 语义（期望值字面量，防 rg 假红）；不用 structuredClone（避免改变 Date/Map 既有语义）。同批 M-HYG-01 单例对称 cleanup / M-HYG-02 死注释清理 / M-HYG-03 页容量 DEFAULT_PAGE_SIZE 单源（03a~03d）/ M-HYG-04 保留 Date.now() key 补注释 / M-HYG-06 base.py DRF logger INFO / M-HYG-08 urls docstring 规范指针。验证：定向 vitest 11 文件 113 passed、type-check/lint:ci/format:check 0、rg 零残留、FR-5/6/8 PASS、后端 pytest 2592 passed。
 - **v2.9.70 (2026-11-25)**：批次 5（前端正确性，codegraph-audit FE-01/FE-02）收尾——关闭 **A-62**（lazyLoadDirective 观察者泄漏 + 旧 src 闭包回写竞态，M-FE-01：Image.ts 重写双 WeakMap 单源，先红 5 failed（含竞态实证 `received old.jpg`）→ 绿 9 passed）与 **A-63**（实体批删三套重复实现收敛 useEntityBatchDelete 单源 + 连点守卫，M-FE-02：**17 个批删入口 + 2 个组件防重点**口径锁定，原「16+2」表述作废；ContractDetails 连点先红（confirm 2 次 vs 断言 1 次）→ 重构后绿，CT-4 回归屏障）。M-FE-03 已于批次 0 收口（v2.9.68）不在本批。验证：定向 vitest 全绿（含 useEntityBatchDelete 16 / lifecycle+integration 22 / department 18 / 组件级 22）、type-check/lint:ci/format:check 0、test:coverage exit 0（.vue 棘轮 T14 未回退）、FR 护栏 PASS（新 composable 82 逻辑行 ≤200）。
 - **v2.9.69 (2026-11-25)**：批次 4（后端分层治理）登记 **A-59/A-60/A-61**（View 层 17 处内联过滤下沉 Selector 单源 / Department.save 缓存失效抽 utils 消 Model→Service 倒置 / audit 顶层导入环切断）——本行为头部版本已升而日志缺失的补记（账本状态漂移「日志已记条目未收口」的反向型：条目已记日志漏记）。

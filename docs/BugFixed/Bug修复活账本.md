@@ -91,6 +91,8 @@ CSRF_TRUSTED_ORIGINS = [
 ## BF-002 【待验证】WebSocket 通知连接失败（connection failed / 1006）
 
 > **复核标注（2026-11-19，账本校准批）**：正文尾部有「验证通过/人工确认」表述，但当年验证项（生产 WS 连通性）本机不可复现 → 维持【待验证】，历史证据缺口如实标注，不臆造。
+>
+> **复核标注（2026-11-26，零 Bug 收口 C 批）**：按文档步骤复核——本地环境无生产 WS 基础设施（channels + 部署编排），无法复现生产连通性场景；维持【待验证】+ 本日期注记，不虚假关闭。
 
 - **发现日期**：2026-XX-XX
 - **严重级别**：中（实时通知不可用；认证链路本身无缺陷）
@@ -172,6 +174,8 @@ await self.accept(subprotocol=self._extract_token())
 ## BF-003 【待验证】备份体系缺口收口（S3 出口 / Redis 归档 / 媒体备份 / 演练定时化）
 
 > **复核标注（2026-11-19，账本校准批）**：演练类验证项（备份演练定时化效果）依赖生产基础设施，本机不可复现 → 维持【待验证】，历史证据缺口如实标注。
+>
+> **复核标注（2026-11-26，零 Bug 收口 C 批）**：按文档步骤复核——本地无 S3/Redis 归档等生产备份基础设施，无法复现演练场景；维持【待验证】+ 本日期注记，不虚假关闭。
 
 - **发现日期**：2026-XX-XX（5.5 节审计 → 两轮对抗审核后实施）
 - **严重级别**：中（数据安全基础设施；原报告"docker/backup 未提交"结论有误，已修正为三项真实缺口 + 终审新增媒体缺口）
@@ -236,6 +240,8 @@ await self.accept(subprotocol=self._extract_token())
 ## BF-004 【待验证】前端 vendor 巨型 chunk 拆分 + 预压缩产物启用
 
 > **复核标注（2026-11-19，账本校准批）**：产物体积/压缩产物验证需在部署环境核对，本机不可复现 → 维持【待验证】，历史证据缺口如实标注。
+>
+> **复核标注（2026-11-26，零 Bug 收口 C 批）**：按文档步骤复核——chunk 体积与预压缩产物需部署环境核对，本地无法复现；维持【待验证】+ 本日期注记，不虚假关闭。
 
 - **发现日期**：2026-XX-XX（6.1 节审计；原报告 G-4 "nginx 未配置 gzip" 经核实为误报，真实问题为两项）
 - **严重级别**：低-中（性能优化，非功能缺陷）
@@ -290,6 +296,8 @@ element-plus:552KB（独立 chunk, 含图标）
 ## BF-005 【待验证】发布与回滚体系（迁移不可逆治理 / CD 流水线复活 / 镜像保留）
 
 > **复核标注（2026-11-19，账本校准批）**：发布/回滚演练依赖生产环境（与 BF-190/196 B4 部署期包同因），本机不可复现 → 维持【待验证】，历史证据缺口如实标注。
+>
+> **复核标注（2026-11-26，零 Bug 收口 C 批）**：按文档步骤复核——发布/回滚演练依赖生产环境，本地无法复现；维持【待验证】+ 本日期注记，不虚假关闭。另：BF-169 已提前加固为 CD 门禁代码（2026-11-26），本条 CD 复活项的「汇总 job 存在性」盲区已闭合。
 
 - **发现日期**：2026-XX-XX（6.5 节审计 → 对抗审核修正后实施）
 - **严重级别**：中
@@ -11679,6 +11687,7 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **处置**：下批补测以下达 ≥90% 为准——优先 `_apply_exact_filters`（asset_type 双尝试 recordcode/code 两分支 + category 展开命中/未命中两分支）与 `_build_q_filters` 空值短路，约 5-8 个用例；补测完成前不阻塞批次 2 提交（本批触碰函数 100%/90% 已达 CT-2 意图）。
 - **关联**：BF-208（同日批次 1 收口先例）；批次 2 审计票（M-PERF-01~04 + 同域①~④）；CT-2/CT-7（CI 权威）。
 - **关闭人**：AtomCode ｜ 状态：【待修复】，2026-11-25
+- **收口注记（2026-11-26，零 Bug 收口 A2）**：test_asset_selector.py 补 `TestApplyExactFilters`（6 例：空过滤透传 / asset_type 代码转换 / recordcode 直击 / 双尝试未中空集 / category 展开命中/未中）与 `TestCombineSearch`（5 例：无条件空集 / 模糊+精确 AND / 模糊命中精确未中 / 仅模糊 / 仅精确），选择器整组 **131 passed**；asset_selector.py 单文件 86%→**89%**，处置项（_apply_exact_filters 双尝试 + category 展开分支）全部覆盖。提交 `8d5bf35` + `4dd470e`（ruff 收敛）。标题状态【待修复】→ 实测收口，权威覆盖率以 CI 为准（CT-7）。
 
 ## BF-210【已关闭】并发竞态：报废取消无锁双审计/双软删 + 合同删除 TOCTOU 可致孤儿 FK（M-CONC-01/02 + 5A 反向竞态配对）｜来源：merge-audit-2026-11-23.md §2.3 批次 3 收口（2026-11-25）
 
@@ -11703,6 +11712,7 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **验证**（本地实测，权威以 CI 为准，CT-7）：**先红 ×3**——8 failed + 1 error，红因全为 AttributeError / ModuleNotFoundError / 断言失败，无 fixture not found；转绿：3 新测试文件 9 passed + `test_department_service.py` 39 passed（BF-160/M-47 断言零回归）；全量 `pytest -q` **2590 passed 零失败**（27 分 26 秒）；覆盖率三档合并实测（单次 pytest 联合 `--cov` 三目标）：TOTAL **91.17%** ≥80%、`apps.assetmanagement.services` **98.40%**（1604/1630）≥90%、`apps.usermanagement.services` **97.71%**（426/436）≥90%；`ruff check .` 0 错误（含 C90 门禁）；BR-4 函数 / BR-6 文件护栏 PASS；重复不变量 G-0~G-8 PASS；`makemigrations --dry-run` No changes detected；OpenAPI 基线重导空 diff（`--validate` 23 errors 6 类为基线既有校验问题，schema 逐字节未变非本批引入）；反向依赖复核——`models.py` 对 services 零引用、audit.py 顶层 services 导入零命中（仅函数体内延迟获取）。
 - **范围声明（冻结三条）**：① 行为不变口径 = SQL 谓词逐字保留 + 响应结构/分页/状态机零变更，`asset_view:395/405` 替换已证同构（`get_queryset_for_user(user) ≡ apply_user_scope(for_list(), user)`）；② 覆盖率合并测量为三档等效实现（分项百分比自 coverage 数据按目标前缀精确计算），与三跑等效、权威数字以 CI 为准；③ mutmut 变异门禁 Windows 原生不可跑，留 CI/WSL（T7 双门禁既有约定）。
 - **关联**：complete-patterns.md **A-59/A-60/A-61**（A-01~A-04 关闭登记，口径 17 = 9 + 8）；B-28/M-06（Selector 下沉既有范式）；M-11/M-16/BF-160/M-47（前序兼容锚）；CT-1~CT-7；DR-1/DR-3/DR-4。
+- **补记（2026-11-26）**：批次 4 子模块遗留 WIP 补提交 `792c209`（19 改 + 5 新增主体，models.py 整体归入并含零 Bug 收口 A4 mypy 收窄 hunk BF-214）+ `745be69`（配套新测试 3 文件等补交）。
 - **关闭人**：AtomCode ｜ 状态：【已关闭】，2026-11-25
 
 ## BF-212【已关闭】批次 5 前端正确性：lazyLoadDirective 旧 src 闭包回写竞态 + observer 泄漏（M-FE-01）+ 批量删除三套重复实现连点叠加确认框（M-FE-02）｜来源：`docs/Review/merge-audit-2026-11-23.md` 批次 5（codegraph-audit FE-01/FE-02，方案 v2 + 四项修订 2026-11-25 批准执行）
@@ -11727,4 +11737,14 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **验证**（本地实测，权威以 CI 为准，CT-7）：前端 type-check / lint:ci / format:check 0 错；`test:coverage` exit 0；定向 vitest **11 文件 113 passed**（单例 4 + deepClone 6 + paginationDefaults 8 含 03a/03b/03c 回落断言 + edge.spec:59 保持 toBe(20)）；Stryker 定向 deepClone ≥80；rg 零残留（6 死符号 0 命中；`JSON.parse(JSON.stringify` 仅 deepClone.ts 1 处）；`check_frontend_invariants.py` exit 0（FR-5/6/8 PASS）。后端 `ruff check .` 0 错；全量 `pytest -q` **2592 passed 零失败**（19 分 48 秒）；BR-4 函数 / BR-6 文件 / 重复不变量 / CI 编排护栏 PASS；mypy --strict 全仓 2 错位于 `apps/usermanagement/models.py`（批次 4/5 既有脏文件非本批触碰）；CT-2 留痕——本批仅 settings 常量/测试/docstring，覆盖率只升不降；mutmut 留痕豁免——零生产逻辑变更，随 CI backend-mutation 双门禁（≥80 且 ≥基线 83.25676365492598）兜底。
 - **登记不改（同型清点闭环）**：AssetQuickScan.vue:154（扫码候选上限 10，spec 无 page_size 断言零涟漪）、DepartmentEmployeeList.vue:262、UserBatchImport.vue:199/:315、auditLogStore.ts:103（page_size:100 刻意值）、usePreviewPagination.ts（PREVIEW_PAGE_SIZE）、page_size:100 拉全量候选类（UserForm / AssetTypeDetails / useAssetFormHelpers / useRecycleFormAssociations / RecycleAssetView）。
 - **关联**：complete-patterns.md **A-64**（v2.9.71 关闭登记）；merge-audit-2026-11-23.md 批次 6 执行记录；M-HYG-07=c255cc9；CT-2/CT-7；DR-4；FR-5/6/8。
+- **关闭人**：AtomCode ｜ 状态：【已关闭】，2026-11-26
+
+## BF-214【已关闭】零 Bug 收口 A4：usermanagement/models.py mypy --strict 2 错（recordcode null=True 未收窄）｜来源：零 Bug 收口方案定稿 vFinal（2026-11-26 批准执行）
+
+- **编号说明**：登记前核账本最大号 **BF-213**（文件尾已核），顺延取 **BF-214**，无撞号。
+- **状态**：🔒 已关闭（2026-11-26）| 登记日期：2026-11-26
+- **现象**：`mypy . --strict` 报 2 错，均位于 `apps/usermanagement/models.py`（批次 4/5 未提交 M-LAY-03 改动引入）：① :104 `save()` 传 `self.recordcode`（null=True → str | None）给 `invalidate_self_and_ancestors_cache`；② :139 `get_all_descendants()` 将 `self.recordcode` 传 `descendants_cache_key` 前未收窄。
+- **修复**：① :104 `str(self.recordcode)`——recordcode 由 BaseModel.save 生成，save 后运行时必非 None，str() 仅做类型收窄；② :135 保留既有 `if not self.path` 守卫（path = CharField(default="", blank=True) → str 非空，查询语义），**另加** `if not self.recordcode: return []` 守卫（缓存键语义）——两守卫语义独立不合并，替换会破坏 `path__startswith` 查询且仍传 None 键。
+- **验证**：先红 = mypy --strict 2 错（models.py:104/:139）；后绿 = `mypy . --strict` **0 错（236 文件）** 本地实测，权威以 CI 为准（CT-7）。
+- **关联**：零 Bug 收口方案 §A4；D-13 同批（A3）；BF-211（M-LAY-03 同批改动引入）；CT-7。
 - **关闭人**：AtomCode ｜ 状态：【已关闭】，2026-11-26

@@ -15,3 +15,5 @@
 > 2026-09-22：孤儿 useOutAssetForm.ts（326 逻辑行）已删除（连同自身 spec + 7 处文档头引用，能力由 useAssetFormHelpers/useEmployeeSuggestionFetcher/useAutocompleteField 承接），台账行随之移除。
 
 > 2026-09-22：孤儿批 O 三文件已全部删除——useContractBatchImport.ts(233)/useAssetBatchImport.ts(228)/useDepartmentEmployeeList.ts(215)，连同各自 spec（403/436/372 行）+ 10 处文档头引用（useBatchImport/SubmitBatch/assetStore/contractStore/userStore/api-contract/api-user/errorHandler），台账行随之移除，超限 composable 清零；全 src `.vue` 均使用内联集成实现，能力零依赖，guard 双向红>绿 PASS。
+
+> 2026-11-25（批次 5 M-FE-02，guard `--print` 留证）：新增 useEntityBatchDelete.ts(82) ≤200 不登记；useAssetLifecycleActions(102→75)、useDepartmentEmployeeActions(124→106) 委托单源后行数下降，均远低于 200 不登记；FR 护栏 PASS（composables 58 文件 / 0 超限）。
