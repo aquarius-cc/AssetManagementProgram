@@ -23,6 +23,47 @@ RECHECK_NAMES = ("Dependency Security Scan", "Migration Safety Check")
 # CI Pipeline 的结论由 workflow_run 事件直接给出（门禁第 ① 步已校验），此处不回查。
 EXCLUDED = ("CI Pipeline",)
 
+# [BF-169] CI 汇总 check-run 存在性门禁：闭合「汇总 job 缺失仍放行」的 fail-open 盲区
+# （去伪存真）。独立校验、不并入 RECHECK_NAMES（避免既有 workflow-run 双名单语义混淆）；
+# 名称一致性断言见 check_ci_orchestration.py（防 ci.yml 改名静默失效）。
+CI_SUMMARY_CHECK_NAME = "CI 汇总"
+
+
+def evaluate_summary(conclusion):
+    """[BF-169] 汇总 check-run 四态纯函数 → (state, detail)。
+
+    conclusion: check-runs API 的 conclusion 字段（str | None）。
+    - None / ""（in_progress/queued 未完成）→ wait（轮询至 deadline 仍缺失 → main fail-closed）
+    - "success" → pass
+    - 其余终态（failure/cancelled/timed_out/skipped）→ fail
+    """
+    if conclusion == "success":
+        return "pass", []
+    if conclusion:
+        return "fail", [f"{CI_SUMMARY_CHECK_NAME}: conclusion={conclusion}"]
+    return "wait", [f"{CI_SUMMARY_CHECK_NAME}: 无 check-run 或未完成（等待中）"]
+
+
+def _query_summary_check_run(repo, sha):
+    """gh api：同 SHA 最新 check-runs 中找「CI 汇总」→ 其 conclusion（None = 不存在）。
+
+    gh 失败/超时/解析失败 → RuntimeError（调用方 fail-closed）。
+    """
+    raw = subprocess.run(
+        ["gh", "api", f"repos/{repo}/commits/{sha}/check-runs?filter=latest&per_page=100"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,  # 返回码由下方显式判定（fail-closed 走 RuntimeError），非默认 raise
+    )
+    if raw.returncode != 0:
+        raise RuntimeError(f"gh api exit {raw.returncode}: {(raw.stderr or raw.stdout).strip()[:200]}")
+    payload = json.loads(raw.stdout)
+    for run in payload.get("check_runs", []):
+        if run.get("name") == CI_SUMMARY_CHECK_NAME:
+            return str(run.get("conclusion") or "")
+    return None
+
 
 def evaluate(runs):
     """返回 (state, details)：state ∈ {"pass", "wait", "fail"}（三态而非布尔）。
@@ -104,10 +145,18 @@ def main() -> int:
     while True:
         try:
             runs = _query_latest_runs(repo, sha)
+            summary_conclusion = _query_summary_check_run(repo, sha)
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
             print(f"❌ 查询回查 run 失败（API 异常：{exc}），按 fail-closed 拒绝部署")
             return 1
         state, details = evaluate(runs)
+        # [BF-169] 汇总 check-run 合并判定：fail 优先 > wait > pass（与双名单同序）
+        summary_state, summary_details = evaluate_summary(summary_conclusion)
+        details = details + summary_details
+        if summary_state == "fail":
+            state = "fail"
+        elif state == "pass" and summary_state == "wait":
+            state = "wait"
         for line in details:
             print("回查: " + line)
         if state == "pass":

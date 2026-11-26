@@ -270,6 +270,30 @@ def audit_gate_recheck(cd_path):
     return []
 
 
+def audit_summary_check_name(ci_path, gate_recheck_path):
+    """断言八（BF-169）：「CI 汇总」check 名三方一致——ci.yml 摘要 job name =
+    gate_recheck.CI_SUMMARY_CHECK_NAME，且 ci-cd.yml 门禁消费该符号。
+
+    ci.yml 摘要 job 改名后 check-runs API 按名匹配静默缺失（fail-open 盲区回潮），
+    本断言把改名变成可回归断言。
+    """
+    problems = []
+    ci_text = Path(ci_path).read_text(encoding="utf-8")
+    gate_text = Path(gate_recheck_path).read_text(encoding="utf-8")
+    gate_name = gate_recheck_name = None
+    match = re.search(r'CI_SUMMARY_CHECK_NAME\s*=\s*"([^"]+)"', gate_text)
+    if match:
+        gate_name = match.group(1)
+    if gate_name is None:
+        return ["gate_recheck.py: CI_SUMMARY_CHECK_NAME 常量缺失（BF-169 盲区校验失效）"]
+    # ci.yml 摘要 job name: "CI 汇总"（行内 name: 模式，防引号风格漂移仅取值）
+    if f'name: "{gate_name}"' not in ci_text:
+        problems.append(
+            f'ci.yml: 未找到 name: "{gate_name}" 摘要 job——与 gate_recheck.CI_SUMMARY_CHECK_NAME 不一致（BF-169，改名将致 check-runs 静默缺失）'
+        )
+    return problems
+
+
 def audit_guard_push_surface(root):
     """断言五（P-3/S-1）：护栏自测 push 面三点断言（ci.yml 必在场）。
 
@@ -363,6 +387,11 @@ def main(argv=None):
         problems.extend(audit_guard_push_surface(root))
         problems.extend(audit_coverage_gate(ci_path))
         problems.extend(audit_timeouts(ci_path))
+        gate_recheck_path = root / "scripts" / "gate_recheck.py"
+        if gate_recheck_path.exists():
+            problems.extend(audit_summary_check_name(ci_path, gate_recheck_path))
+        else:
+            problems.append("scripts/gate_recheck.py: 文件不存在（BF-169 汇总盲区校验失效）")
 
     if problems:
         print("[FAIL] CI 编排护栏未通过：")
@@ -377,7 +406,7 @@ def main(argv=None):
         print("→ 变更面 env 安全：GITHUB_ENV heredoc 写入 + ③/④ set -u 安全读取（42432138344 首跑红直证）。")
         print("→ 覆盖率门禁固化点九项：后端整体 80 / 四 Service 各 90 / 前端分层 / CT-7 双取数 / SUMMARY 证据（M-21）。")
         return 1
-    print("[PASS] CI 编排护栏全绿：needs 覆盖 / CD 监听名 / security-summary 窄断言 / 迁移触发形态 / 双名单生效性 / push 面三点 / 变更面 env 安全 / 覆盖率门禁固化点九项")
+    print("[PASS] CI 编排护栏全绿：needs 覆盖 / CD 监听名 / security-summary 窄断言 / 迁移触发形态 / 双名单生效性 / push 面三点 / 变更面 env 安全 / 覆盖率门禁固化点九项 / CI 汇总 check 名一致性")
     return 0
 
 

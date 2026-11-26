@@ -73,6 +73,12 @@ jobs:
   #    下方 docker 的 actions/checkout 检出的就是被 CI 验证过的那个 commit，避免
   #    两次推送之间间隔导致构建到未经验证的新提交（github.sha 在单次 run 内不可变）。
   security-gate:
+    # [BF-169] 作业级权限：check-runs API 回查「CI 汇总」需 checks: read（作业级
+    # permissions 替换顶层继承集，须列全——漏列即 403）。与顶层爆炸半径兜底一致。
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     name: "部署门禁校验"
     runs-on: ubuntu-latest
     steps:

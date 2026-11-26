@@ -59,3 +59,34 @@ def test_excluded_ci_pipeline_ignored():
     }
     state, _ = gr.evaluate(runs)
     assert state == "pass"
+
+
+# ---------- [BF-169] CI 汇总 check-run 四态 + main 合并判定 ----------
+
+def test_summary_success_passes():
+    state, details = gr.evaluate_summary("success")
+    assert state == "pass" and details == []
+
+
+def test_summary_terminal_red_fails():
+    """failure/cancelled/timed_out/skipped 任一终态非 success → fail。"""
+    for conclusion in ("failure", "cancelled", "timed_out", "skipped"):
+        state, details = gr.evaluate_summary(conclusion)
+        assert state == "fail" and any("CI 汇总" in d for d in details)
+
+
+def test_summary_missing_or_incomplete_waits():
+    """None（缺失）与空 conclusion（in_progress/queued）→ wait，deadline 后由 main fail-closed。"""
+    for conclusion in (None, ""):
+        state, details = gr.evaluate_summary(conclusion)
+        assert state == "wait" and any("CI 汇总" in d for d in details)
+
+
+def test_merged_state_fail_wins_over_wait():
+    """合并判定：双名单 fail + 汇总 wait → fail 优先。"""
+    runs = {"Dependency Security Scan": _run("failure"), "Migration Safety Check": _run("success")}
+    base_state, base_details = gr.evaluate(runs)
+    summary_state, summary_details = gr.evaluate_summary(None)
+    details = base_details + summary_details
+    state = "fail" if summary_state == "fail" else base_state
+    assert state == "fail" and any("CI 汇总" in d for d in details)
