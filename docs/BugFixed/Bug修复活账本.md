@@ -10737,6 +10737,8 @@ ci-cd.yml 仅构建 backend 主镜像（`context: ./asset_management_backend`，
 - **同 push 对照**：Duplicate Guard run `41287728106`（护栏汇总 success）、Dependency Security Scan run `41287728190`（Security 汇总 success）均正常——唯 ci.yml 的汇总丢失。
 - **历史对照（gate 设计两态实证）**：`41274792870` 16/16，CI 汇总 job_id=124764800287 success；探针 run `41282332561`，CI 汇总 job_id=124786912036 failure 阻断。
 - **平台状态**：githubstatus.com `/api/v2/summary.json`（页面 updated_at=2026-11-01T08:59:53Z）Actions/API 全 operational，`incidents=[]`。
+
+> **取证注记（2026-11-26，零 Bug 收口 BF-169 提前加固）**：门禁代码已落——① `gate_recheck.py` 新增 `CI_SUMMARY_CHECK_NAME` + 四态 `evaluate_summary`（缺失/未完成→wait、终态非 success→fail）+ `_query_summary_check_run`（check-runs API），main() 与双名单 fail 优先合并；② `check_ci_orchestration.py` 断言八锁「CI 汇总」作业名一致性（改名即红）；③ ci-cd.yml security-gate 作业级补 `checks: read`（顶层缺失会 403）。取证 run：**`45816846109`（CI Pipeline，head `8472cbf`）conclusion=success**，同 head Migration Safety Check `45816845964` / Dependency Security Scan `45816846162` 均 success——门禁回查链在加固后全绿。首推 run `45808204036` 失败为子模块晚推 `not our ref`（编排时序，非本缺陷回归），补推后重跑转绿。原「待决策」项按既有定性维持（平台侧一次性丢 job，重跑恢复；本加固使该场景从 fail-open 变 fail-closed）。
 - **时间戳异常（原样记录，不作因果解释）**：run JSON `created_at=2026-11-01T09:10:30Z` 晚于 `updated_at=2026-11-01T09:06:03Z`（倒挂）；attempt1 最晚 job `completed_at=09:59:50Z` 晚于 run `updated_at`——元数据内部不一致，与丢 job 现象同期出现。
 - **实际影响**：docs-only 提交（2 文件），attempt1 实跑 15 job 全 success → 结论碰巧无害。但「汇总 gate 静默缺席且 run 判绿」属 M-02/BF-167 同族失效形态——现有 CD gate 只验 run conclusion 四项（event/branch/conclusion/sha），**不验 summary job 是否存在**，此为当前盲区。
 
