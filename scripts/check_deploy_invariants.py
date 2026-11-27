@@ -141,17 +141,33 @@ def _check_bearer_chain(mon: str, auth: str) -> list[str]:
     return errors
 
 
+def _check_urlopen_timeouts(compose: str, dockerfile: str, compose_name: str, dockerfile_name: str) -> list[str]:
+    """[D-13②/A3②] healthcheck 内每处 urlopen( 必须带 timeout=（防探针挂死拖垮 healthcheck）。
+
+    文本级断言（YAML/Dockerfile 无 AST）：urlopen( 与 timeout= 同行即视为满足。
+    """
+    errors: list[str] = []
+    for name, text in ((compose_name, compose), (dockerfile_name, dockerfile)):
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            if "urlopen(" in line and "timeout=" not in line:
+                errors.append(f"{name}:{lineno} urlopen 缺 timeout=（D-13② healthcheck 挂死防线）")
+    return errors
+
+
 def check(root: Path | None = None) -> list[str]:
-    """四规则全检; 输入面故障抛 GuardInfraError (G-0, exit 2)。"""
+    """全规则全检; 输入面故障抛 GuardInfraError (G-0, exit 2)。"""
     backend = (root or Path(__file__).resolve().parent.parent) / BACKEND_DIRNAME
     entrypoint = backend / "docker-entrypoint.sh"
     prod = backend / "docker-compose.prod.yml"
     mon = backend / "docker-compose.monitoring.yml"
     base = backend / "config" / "settings" / "base.py"
     auth = backend / "config" / "prometheus.auth.yml"
+    compose = backend / "docker-compose.yml"
+    dockerfile = backend / "Dockerfile"
     errors = _check_entrypoint(_read(entrypoint), entrypoint.name)
     errors += _check_metrics_forms(_read(prod), _read(mon), _read(base))
     errors += _check_bearer_chain(_read(mon), _read(auth))
+    errors += _check_urlopen_timeouts(_read(compose), _read(dockerfile), compose.name, dockerfile.name)
     return errors
 
 
@@ -171,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(
         "[PASS] BR-D1 部署护栏通过(①set -e 语义在位 ②migrate/collectstatic 关键步 || exit 1 "
-        "③METRICS_TOKEN 三处形态矩阵各唯一 ④Bearer 链路三要件在位)"
+        "③METRICS_TOKEN 三处形态矩阵各唯一 ④Bearer 链路三要件在位 ⑤healthcheck urlopen 均带 timeout)"
     )
     return 0
 

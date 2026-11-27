@@ -55,10 +55,24 @@ BASE_DRIFT = 'METRICS_TOKEN = config("METRICS_TOKEN", default="preset-token")\n'
 AUTH_OK = '    bearer_token: ${METRICS_TOKEN}\n'
 AUTH_NO_BEARER = "# bearer_token: ${METRICS_TOKEN}\n"
 
+# [D-13②] healthcheck urlopen timeout 锚
+COMPOSE_OK = (
+    "  backend:\n"
+    "    healthcheck:\n"
+    "      test: [\"CMD\", \"python\", \"-c\", \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/', timeout=3)\"]\n"
+)
+COMPOSE_NO_TIMEOUT = COMPOSE_OK.replace(", timeout=3", "")
+DOCKERFILE_OK = (
+    "HEALTHCHECK CMD python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/', timeout=3)\" || exit 1\n"
+)
+DOCKERFILE_NO_TIMEOUT = DOCKERFILE_OK.replace(", timeout=3", "")
+
 
 def build_repo(tmp_path: Path, *, entrypoint: str = ENTRYPOINT_OK, prod: str = PROD_OK,
                mon: str = MON_OK, base: str = BASE_OK, auth: str = AUTH_OK,
-               include: tuple = ("entrypoint", "prod", "mon", "base", "auth")) -> Path:
+               compose: str = COMPOSE_OK, dockerfile: str = DOCKERFILE_OK,
+               include: tuple = ("entrypoint", "prod", "mon", "base", "auth",
+                                 "compose", "dockerfile")) -> Path:
     root = tmp_path / "repo"
     backend = root / "asset_management_backend"
     cfg = backend / "config"
@@ -69,8 +83,11 @@ def build_repo(tmp_path: Path, *, entrypoint: str = ENTRYPOINT_OK, prod: str = P
         "mon": backend / "docker-compose.monitoring.yml",
         "base": cfg / "settings" / "base.py",
         "auth": cfg / "prometheus.auth.yml",
+        "compose": backend / "docker-compose.yml",
+        "dockerfile": backend / "Dockerfile",
     }
-    content = {"entrypoint": entrypoint, "prod": prod, "mon": mon, "base": base, "auth": auth}
+    content = {"entrypoint": entrypoint, "prod": prod, "mon": mon, "base": base,
+               "auth": auth, "compose": compose, "dockerfile": dockerfile}
     for key in include:
         paths[key].write_text(content[key], encoding="utf-8")
     return root
@@ -169,3 +186,30 @@ def test_real_repo_pass_message_anchors(capsys):
     assert "BR-D1" in out
     assert "形态矩阵" in out
     assert "Bearer 链路" in out
+
+
+# ---------- 规则⑤ [D-13②] healthcheck urlopen timeout ----------
+
+def test_rule5_urlopen_without_timeout_is_reported(tmp_path):
+    root = build_repo(tmp_path, compose=COMPOSE_NO_TIMEOUT, dockerfile=DOCKERFILE_NO_TIMEOUT)
+    errors = check(root)
+    assert any("docker-compose.yml" in e for e in errors)
+    assert any("Dockerfile" in e for e in errors)
+
+
+def test_rule5_compose_only_violation(tmp_path):
+    root = build_repo(tmp_path, compose=COMPOSE_NO_TIMEOUT)
+    errors = check(root)
+    assert any("docker-compose.yml" in e for e in errors)
+    assert not any("Dockerfile" in e for e in errors)
+
+
+def test_real_repo_urlopen_guards_green():
+    """真仓绿锚：docker-compose.yml / Dockerfile 的 urlopen 均带 timeout（D-13②）"""
+    from pathlib import Path as _P
+    repo = _P(__file__).resolve().parents[2]
+    compose = (repo / "asset_management_backend" / "docker-compose.yml").read_text(encoding="utf-8")
+    dockerfile = (repo / "asset_management_backend" / "Dockerfile").read_text(encoding="utf-8")
+    for line in compose.splitlines() + dockerfile.splitlines():
+        if "urlopen(" in line:
+            assert "timeout=" in line, line
