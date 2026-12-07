@@ -203,3 +203,28 @@ jobs:
             exit 1
           fi
           echo "✅ 变更迁移的不可逆点均已登记理由"
+
+      # 【0025 批次】接线告警：定义了数据迁移函数(def xxx(apps, schema_editor))
+      # 却未接入 RunPython = 0010 死代码类(operations 被剥空而函数残留,数据
+      # 迁移永不执行)。仅告警不阻断(人工把关,与步骤③同语义);复用「变更面
+      # 解析」step 写入的 MIGRATION_FILES(含子模块 gitlink 解析与 BASE 不可用
+      # 时全扫兜底),不自行 git diff——BF-183 教训:根仓 diff 只见指针变更会
+      # 漏掉迁移文件面。
+      - name: "步骤⑤ 数据迁移接线告警"
+        working-directory: .
+        run: |
+          set -euo pipefail
+          MIG_FILES="${MIGRATION_FILES-}"
+          # set -e 安全：[ -z ] 失败属 && 列表非末位命令,不触发退出(同步骤③口径)
+          [ -z "$MIG_FILES" ] && { echo "✅ 未发现迁移文件变更"; exit 0; }
+          WARN=0
+          for file in $MIG_FILES; do
+            case "$file" in asset_management_backend/*) real="$file" ;; *) real="asset_management_backend/$file" ;; esac
+            [ -f "$real" ] || continue
+            if grep -qE '^def .*\(apps, schema_editor\)' "$real" && ! grep -q 'RunPython' "$real"; then
+              echo "⚠️ $real 定义了 (apps, schema_editor) 但未接入 RunPython"
+              WARN=1
+            fi
+          done
+          [ "$WARN" = 1 ] && echo "⚠️ 接线告警（不阻断）" || echo "✅ 接线正常"
+          exit 0
