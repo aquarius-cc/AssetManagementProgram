@@ -45,6 +45,13 @@
 - `python manage.py migrate --plan`
 - 确认全新数据库可重建出与 `models.py` 一致的 schema，并复核孤儿/被掏空迁移的处置。
 
+> **【勘误 2026-12-10，BF-221】本段三条「故障」表述经复核均不成立，P0-1 降级关闭**：
+> ① Django 按**完整迁移名 + dependencies** 建图，数字前缀仅供开发者参考——0002~0012 重复编号是两条 git 分支并存的合法快照，`0019_merge` 依赖 `(0012_fill_recordcodes, 0018_alter_outasset_outasset_type)` 双亲已汇合；
+> ② `0010_migrate_paid_record_to_json` **不是孤儿**，是 `0019_merge` 的传递祖先（链：0009 → 0010_migrate → 0011_remove → … → 0018 → 0019_merge）；
+> ③ 原文称该文件「完整保留 `parse_text_payment_record` / `migrate_paid_record_forward` 数据迁移函数却不再执行」**与事实不符**——三函数已随墓碑化删除（见该文件 :24-34 墓碑注释），文本→JSON 转换现由 `0025_backfill_legacy_data` 操作 4（`backfill_paid_records`）唯一接管；
+> ④ 原文引用的 `0010_migrate_paid_record_to_json.py:163-165` 系**陈旧行号**——该文件现仅 52 行，:163-165 不存在。
+> 证据：空库 `p0_fresh_check` 全量 `migrate --noinput` exit 0 + 重建后 `makemigrations --check` 零漂移；迁移图护栏 `scripts/tests/test_migration_graph_invariants.py` 7/7 绿（每 app 单 intra-app sink 无孤儿 / 重复前缀分支已汇合 / 空 operations+函数存量双向白名单）。详见 `docs/BugFixed/Bug修复活账本.md` BF-221。
+
 ### 中等
 
 | # | 位置 | 问题 |
