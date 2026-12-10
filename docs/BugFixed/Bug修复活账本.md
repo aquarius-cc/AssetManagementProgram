@@ -11816,15 +11816,17 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **工程教训（批次3 新增）**：①【新增】Django CsrfViewMiddleware 框架级 csrftoken 轮换——删视图层 set_auth_cookies 后 csrftoken 仍被 process_response 在认证通过时无条件下发（CSRF_COOKIE_NEEDS_UPDATE），测试若断言 csrftoken sentinel 保留必假红；会话替换判据应收敛到视图层主动写的 JWT cookie（asset_access_token/asset_refresh_token），csrf 为 double-submit 公开值不作判据。②【新增】BF 编号登记须落盘前重扫——原计划「BF-218 零命中」前提在会话期间被批次2 落盘推翻，顺延 219；登记前 `grep -nE "^## BF-2\d\d"` 重扫 + 全仓 BF-219/220 零命中双确认。③【复用】ruff format 全仓口径——新测试文件末尾缺换行经 `ruff format --check .` 全仓捕获（非仅改动文件），定向修复。④【复用】gitlink 同批跟进——后端子仓推进两提交后根仓指针 dd84904→e38e3cc 同批提交（d3959e8），防 CI 检出旧代码。
 - **关闭人**：AtomCode ｜ 状态：【已关闭】，2026-12-09
 
-## BF-220【待修复】M4 残留面：管理端建号响应体仍回传新账号 access/refresh token（管理员持新账号令牌）——改响应结构需 §1.3 [HALT] 另立项｜来源：BF-219 批次3 M4 已知边界①（2026-12-09 登记）
+## BF-220【已关闭】M4 残留面：管理端建号响应体仍回传新账号 access/refresh token（管理员持新账号令牌）——剥离响应体 issue_tokens（2026-12-10）｜来源：BF-219 批次3 M4 已知边界①（2026-12-09 登记）
 
 - **编号说明**：登记前核账本最大号 **BF-219**（文件尾 :11792 起已核），顺延取 **BF-220**；重扫 `^## BF-22\d` 标题层零命中（仅 BF-219 已知边界⑥预告引用），无撞号。
-- **状态**：🔧 待修复（2026-12-09 登记，另立项——改对外 API 响应结构属跨端契约变更，需根级 §1.3 [HALT] 审批 + 前端消费方同步评估）| 登记日期：2026-12-09
+- **状态**：🔒 已关闭（2026-12-10，§1.3 [HALT] 审批先于改码落盘 + 红绿直证 + 门禁全绿）| 登记日期：2026-12-09
 - **现象/根因**：BF-219 M4 已收口「Set-Cookie 会话替换面」（删 views.py:110 `set_auth_cookies`），但 `AuthUserViewSet.create`（apps/authusermanagement/views.py:99-112）响应体仍经 `AuthService.issue_tokens(user)` 回传**新账号**的 access/refresh token（:108 `data = {"user": ..., **AuthService.issue_tokens(user)}`）。管理员建号成功后，响应体携带新账号 JWT——管理员浏览器虽不再被 Set-Cookie 替换会话，但响应体中的新账号令牌仍可被前端/中间层读取并冒用为新账号会话。残留面 = 令牌泄露路径从「Cookie 自动写入」收窄为「响应体显式回传」，未根除。
 - **修复方向（待立项评审，本条不实施）**：管理端建号（system_admin 经 /auth/users/ create）语义上不应签发新账号令牌——新账号应经独立登录流程获取会话。候选方案：①create 响应体剥离 access/refresh，仅返回 user 信息（新账号走 /auth/login/ 自取会话）；②保留 issue_tokens 但改由新账号自身通道消费。**约束**：①属对外 API 响应结构变更（201 响应体字段删减），触发根级 §1.3 [HALT]（对外契约不得单方变更），须评估前端消费方（vue-assetmanagement createAuthUser 当前 unwrapResponse 取 AuthUser，需核是否消费 data.access/refresh）+ api-schema-baseline.json 重导漂移；②需与 BF-126（/auth/users/ create 收口单通道）语义对齐核对。**本批不动理由**：批次3 定稿计划明确「响应体保留，残留风险另行立项」（改结构需 §1.3 [HALT]），故仅登记。
 - **关联**：BF-219（批次3 M4 主体修复——本条为其已知边界①残留面立项）；BF-126（/auth/users/ create 收口 sysadmin 单通道——建号语义对齐核对点）；§1.3 [HALT]（对外 API 响应结构变更触发条件）；AuthService.issue_tokens（services.py:178-182，login/register/create 共用签发——create 路径剥离令牌需评估共用面）；vue-assetmanagement createAuthUser（api/authusers.ts:45-47，前端消费方同步评估点）。
 - **审批依据（2026-12-10，§1.3 [HALT]，审批先于改码落盘）**：剥离建号响应体 token 已批准。前端消费方评估结论（静态核实，零运行时依赖）：`vue-assetmanagement/src/api/authusers.ts:45-47` createAuthUser 返回 `unwrapResponse(...)`（即 res.data）→ `authUserStore.ts:98` 纯透传 → 唯一消费方 `AuthUserManage.vue:303` `await authUserStore.create({...})` **丢弃返回值**，:307 随即 `fetchAuthUsers()` 重拉。全链零 token 消费，剥离后端令牌前端零改动。
-- **登记人**：AtomCode ｜ 状态：【待修复】，2026-12-09
+- **修复（2026-12-10，方案①剥离响应体 token）**：`AuthUserViewSet.create`（views.py:108）`data = {"user": AuthUserSerializer(user).data, **AuthService.issue_tokens(user)}` → `data = {"user": AuthUserSerializer(user).data}`——响应体不再回传新账号 access/refresh，新账号须走 /auth/login/ 自取会话。:110 行内注释同步（去「响应体仍回传 token」表述，补 BF-220 审批依据）。保留 success_response 信封 + 201；login/register/refresh 的 issue_tokens 共用面（:238/:318）不动。§1.3 [HALT] 审批留痕先于改码独立 commit（1bb629f）。
+- **验证（2026-12-10）**：测试 `test_admin_create_no_session_replace.py` 模块 docstring :5-6 / 类 docstring :60 / 正向断言 :71 → 负向（"access"/"refresh" not in）+ 建号能力保留用例，**2 passed**。回归 `test_dual_channel_auth.py`（:435 REGISTER / :196 login 不受影响）**42 passed**。Schema（M-3）：views.py:90 201 已声明 RegisterSerializer（不含 token）→ 剥离 issue_tokens 零 schema diff 属预期；隔离重导出（临时文件）对比 baseline `POST /api/v1/auth/users/` **零 diff PASS**。门禁：ruff check + format --check 全绿；mypy --strict views.py 0 错。
+- **登记人**：AtomCode ｜ 状态：【已关闭】，2026-12-10
 
 ## BF-221【已关闭】P0-1 迁移目录「结构性隐患」复核：重复编号/空 operations/孤儿迁移三条误报收口 + 迁移图不变量护栏｜来源：`docs/Review/剩余遗留问题清单.md` P0-1（DeepSeekV4pro-audit-20261207.md:34-46 迁移段落复核，2026-12-10 批准执行）
 
