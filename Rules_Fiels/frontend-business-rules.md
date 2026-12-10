@@ -1,10 +1,10 @@
 
 ---
 
-### 📄 文档 5：前端业务规范 `/Rules_Fiels/frontend-business-rules.md` (v1.8)
+### 📄 文档 5：前端业务规范 `/Rules_Fiels/frontend-business-rules.md` (v1.9)
 
 # 前端业务规范与设计思路 (Frontend Business Rules)
-> 版本：v1.8 | 最后更新：2026-11-15
+> 版本：v1.9 | 最后更新：2026-11-28
 > 适用范围：Vue 3.5 + TypeScript 6.0 + Element Plus 2.10 + Vite
 
 ## 一、设计思路（统一与效率）
@@ -103,8 +103,10 @@ F1-F2 四色令牌仍是**业务语义色唯一来源**；图表 palette 派生�
 | FR-6 | **Composable 函数规模** | 单个 Composable 函数（`use*.ts`）**不得超过 200 行**（不含空行和注释，逻辑行 = 物理行 − 空行 − 整行注释（行注释 `//` 与块注释 `/* */` 起止行），行内/行尾注释计入代码行；计数语义与 BR-4 `logical_line_count` 对齐）。超过时，必须按职责拆分为两个独立的 Composables。计数最小实现为 `scripts/check_frontend_invariants.py`（`--print` 为权威数值来源）。 | 拆分 Composable |
 | FR-7 | **条件与循环嵌套深度** | Vue 模板中的 `v-if`/`v-for` **嵌套不得超过 3 层**（如 `v-if` > `v-for` > `v-if` 为合法，再内嵌第 4 层即违规）。须通过引入计算属性或子组件展平。 | 重构模板结构或引入子组件 |
 | FR-8 | **Store 文件规模** | 单个 `stores/*.ts`（目录全量，`__tests__` 目录除外；2026-11-03 起废除 historic「非 `use*.ts`」前缀排除——原口径误排除 `userStore.ts` 致 31/32 假绿盲区，OP-06 收编；composable 规模由 FR-6 按目录独立管理）**不得超过 500 逻辑行**，计数口径与 FR-6 完全一致（逻辑行 = 物理行 − 空行 − 整行注释（行注释 `//` 与块注释 `/* */` 起止行剔除），行内/行尾注释计入代码行；字符串/模板串内 `//`、`/*` 不视为注释；语义与 BR-4 `logical_line_count` 对齐）。超过时，必须按职责拆分为独立模块（类型/缓存/请求控制等）。计数最小实现为 `scripts/check_frontend_invariants.py`（逻辑行 `logical_line_count`，`--print` 为权威数值来源，含 stores 段；严格模式无台账豁免）。 | 拆分 Store 模块 |
+| FR-9 | **编辑定位键契约** | 可编辑表单的「列表跳转 query 键 → 表单模式判断键 → Store `idKey` → 提交定位键」四者必须一致，并登记于唯一事实来源 `Rules_Fiels/edit_form_contract.json`。编辑提交载荷必须携带该 Store 的 `idKey`（`store-update` 表单），批量保存表单（`submitMode: batch`）的 `recordcode` 置于每条记录而非 payload 顶层。新增入口键（如 `asset`）同样登记入 `allowedQueryKeys`。可达编辑表单未登记且未列入 `excluded` 即违规。契约表以 `behaviorAsserted` 区分 5 个缺陷表单（行为/payload 断言）与 5 个静态回归表单（仅 E-1/E-2 键名）；由 `scripts/check_edit_form_contract.py`（E-1a/E-1b/E-2/E-3/E-4）在 CI 阻断；前端 `editFormRouteContract.spec.ts` 与 10 个表单 spec 的 `[FR-9-EDIT-CASE]` 用例为回归锚。 | 同步契约表与四处键名，补编辑态/payload 测试 |
 
 ## 五、变更日志
+- v1.9 (2026-11-28): **[PATCH-FE] FR-9 编辑定位键契约**（批次「编辑页定位键修复」）——新增第四条量化契约：列表跳转 query 键 / 表单模式键 / Store `idKey` / 提交定位键四者登记于 `Rules_Fiels/edit_form_contract.json`，由 `scripts/check_edit_form_contract.py` E-1a/E-1b/E-2/E-3/E-4 守护并在 CI `backend-lint` 直跑；配套前端契约测试 + 10 表单 `[FR-9-EDIT-CASE]` 回归锚；同批修复 5 处生产缺陷（仓库/硬盘序列号/未登记资产/待报废资产/回收资产的编辑态与提交定位键）及 3 个 UpdateForm 类型卫生清理。**§5.4 适用性判定：不触发沙盒期（豁免立即阻断）**——FR-9 落地即 0 违规（10 表单全部登记、spec 全部标记），仅新增护栏、不改变任何既有阈值/行为，且 E-1~E-3 由红/绿夹具自证（11 用例先证红后证绿；后续按 E-3 锁定决策新增 3 用例，收窄为仅 `behaviorAsserted=true` 的 5 个缺陷表单校验提交定位键，其余 5 个仅静态守护）；沙盒目的（避免新规则致大面积违规）不成立，经人工审批豁免。批准依据：用户拍板 2026-11-28（v3 锁定决策）。
 - v1.8 (2026-11-15): **[PATCH-FE] 批次 5 / M-07 前端设计令牌收敛**（方案 v2.3 定稿，D1-D7 冻结：D1=B 同色相提亮单列登记 / D2=B 构建期静态 hex / D3=B 全覆盖 / D4=B 取消任意换肤 / D5=A §3.3 新增 / D6=B 对比度+等值断言 / D7=B variables.css 唯一真源）——新增 §3.3 主色色阶单一真源：8 档亮/暗成对（r=0.08 定稿）+ 双 dark token 保留登记（D0 #557fdf / 品牌锚 #2b5fd7）+ EP 桥 var() 化 + 对比度口径（结构性遗留无达标承诺，C 区观察项）+ 回归锚（primaryTokens.spec 13 例 + walkthrough 运行时直证 206/206）。配套：variables.css 11 处编辑 + dark.css 18 行终态（rgb 字面量清零）+ useChartTheme 渐变换源 + app.ts setPrimaryColor 无参化。C-9（complete-patterns.md）销项重锚。登记：BF-192（走查新发现 F-1 另登 BF-193）。**§5.4 不适用**：色阶为既有令牌覆盖面内的取值收敛，不收紧任何阈值、不改变 CI 阻断行为。
 - v1.7 (2026-11-10): **[PATCH-FE] 批次 6 一次审批包**（M-42 + M-15 口径合并共用一次子引擎 §4.2 人工审批）——① 新增 §3.1 图表 palette 派生色豁免登记（M-42，D3-A）：5 类 13 个图表专用派生色逐类登记（2026-11-10 复证：PIE_EXTRA 2 / tooltip 2 / 分割线 2 / 面积渐变 4 / 状态散点 3），写明 F1-F2 四色仍为业务语义色唯一来源、等值断言唯一回归锚、禁裸 hex 扩散三条款、FALLBACK 按 K3 裁决合规；② 新增 §3.2 业务日期固定渲染口径（M-15，D1-A）：业务时刻统一按 `Asia/Shanghai` 渲染，`Format.ts` 双入口（`toBusinessDateTimeParts` / `toLocalDateString`）职责边界书面化，后端 ISO +08:00 契约不变。**§5.4 不适用**：两条均为豁免/口径登记，不收紧任何阈值、不改变 CI 阻断行为。批准依据：批次 6 方案 D1-D7 / 用户拍板 2026-11-10。登记：BF-187（原登记号 BF-186 已被批次 4b 占用，顺延）。
 - v1.6 (2026-11-10): **[PATCH-FE] 批次 4 / M-24**——新增滚动条灰阶令牌（亮/暗各 3 个，值迁移自 `global-scroll.scss:10-18`，逐字等值、零渲染变更）；同步修正文档 :4 头部版本号残留（v1.4→v1.6，v1.5 变更时漏改）。配套：M-43 清理 4 处 `var()` 回退字面量（AssetTypeChildList.vue:33 / global-reset.scss:25 / common-forms.scss:84,482）、新增 `scrollbarTokens.spec.ts` 等值断言（T6 先红 3 failed 转绿）。依子引擎 §4.2 经人工审批（[HALT] 已确认）后应用。§5.4 适用性：不收紧任何阈值、不改变 CI 阻断行为，属设计令牌覆盖面扩展，不触发沙盒期。

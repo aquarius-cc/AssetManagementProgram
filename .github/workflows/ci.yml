@@ -59,6 +59,11 @@ jobs:
       # 仅规则①②，不做 shell 白名单通用静态分析(误报不可控，评审决议)。
       - name: BR-D1 部署入口护栏
         run: python ../scripts/check_deploy_invariants.py
+      # FR-9 编辑定位键契约护栏：守护列表跳转 query 键 / 表单模式键 / store idKey 一致性。
+      # 契约表 Rules_Fiels/edit_form_contract.json 为唯一事实来源；自测由上方
+      # 「护栏自测」step 的 pytest ../scripts/tests -q 自动收集（含红/绿夹具）。
+      - name: FR-9 编辑定位键契约护栏
+        run: python ../scripts/check_edit_form_contract.py
 
   backend-type-check:
     name: "后端 - 类型检查 (mypy)"

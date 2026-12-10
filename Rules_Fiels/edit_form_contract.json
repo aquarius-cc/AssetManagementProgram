@@ -1,0 +1,193 @@
+{
+  "version": "1.0",
+  "description": "FR-9 编辑定位键契约：列表跳转 query 键、表单模式键、store idKey 三者登记；behaviorAsserted 标记需行为/payload 断言的 5 个缺陷表单（回收资产的行为锚在 useRecycleFormSubmit.spec.ts），其余仅静态契约；由 scripts/check_edit_form_contract.py 守护。",
+  "forms": [
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/StorageForm.vue",
+      "routeName": "StorageForm",
+      "entryFiles": [
+        "vue-assetmanagement/src/components/componentsdetails/StorageDetails.vue"
+      ],
+      "allowedQueryKeys": [
+        "code"
+      ],
+      "modeKey": "code",
+      "storeFile": "vue-assetmanagement/src/stores/storageStore.ts",
+      "storeIdKey": "recordcode",
+      "submitMode": "store-update",
+      "submitIdKey": "recordcode",
+      "specFile": "vue-assetmanagement/src/components/componentsdetails/detils/__tests__/StorageForm.spec.ts",
+      "behaviorAsserted": true
+    },
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/HardDiskSNForm.vue",
+      "routeName": "HardDiskSNForm",
+      "entryFiles": [
+        "vue-assetmanagement/src/components/componentsdetails/HardDiskSNDetails.vue",
+        "vue-assetmanagement/src/components/commoncomponents/HardDiskSNCard.vue"
+      ],
+      "allowedQueryKeys": [
+        "assetCode",
+        "harddiskSnCode"
+      ],
+      "modeKey": "harddiskSnCode",
+      "storeFile": "vue-assetmanagement/src/stores/harddiskSnStore.ts",
+      "storeIdKey": "recordcode",
+      "submitMode": "batch",
+      "submitIdKey": "recordcode",
+      "specFile": "vue-assetmanagement/src/components/componentsdetails/detils/__tests__/HardDiskSNForm.spec.ts",
+      "behaviorAsserted": true
+    },
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/UnregisteredAssetForm.vue",
+      "routeName": "UnregisteredAssetForm",
+      "entryFiles": [
+        "vue-assetmanagement/src/components/componentsdetails/UnregisteredAssetDetails.vue"
+      ],
+      "allowedQueryKeys": [
+        "code"
+      ],
+      "modeKey": "code",
+      "storeFile": "vue-assetmanagement/src/stores/unregisteredAssetStore.ts",
+      "storeIdKey": "unregistered_code",
+      "submitMode": "store-update",
+      "submitIdKey": "unregistered_code",
+      "specFile": "vue-assetmanagement/src/components/componentsdetails/detils/__tests__/UnregisteredAssetForm.spec.ts",
+      "behaviorAsserted": true
+    },
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/DamagedAssetForm.vue",
+      "routeName": "DamagedAssetForm",
+      "entryFiles": [
+        "vue-assetmanagement/src/components/componentsdetails/DamagedAssetDetails.vue"
+      ],
+      "allowedQueryKeys": [
+        "code"
+      ],
+      "modeKey": "code",
+      "storeFile": "vue-assetmanagement/src/stores/damagedAssetStore.ts",
+      "storeIdKey": "recordcode",
+      "submitMode": "store-update",
+      "submitIdKey": "recordcode",
+      "specFile": "vue-assetmanagement/src/components/componentsdetails/detils/__tests__/DamagedAssetForm.spec.ts",
+      "behaviorAsserted": true
+    },
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/RecycleAssetForm.vue",
+      "routeName": "RecycleAssetForm",
+      "entryFiles": [
+        "vue-assetmanagement/src/components/componentsdetails/RecycleAssetDetails.vue"
+      ],
+      "allowedQueryKeys": [
+        "recordcode"
+      ],
+      "modeKey": "recordcode",
+      "storeFile": "vue-assetmanagement/src/stores/recycleAssetStore.ts",
+      "storeIdKey": "recordcode",
+      "submitMode": "store-update",
+      "submitIdKey": "recordcode",
+      "specFile": "vue-assetmanagement/src/composables/__tests__/useRecycleFormSubmit.spec.ts",
+      "behaviorAsserted": true
+    },
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/AssetForm.vue",
+      "routeName": "AssetForm",
+      "entryFiles": [
+        "vue-assetmanagement/src/components/componentsdetails/AssetContentDetails.vue",
+        "vue-assetmanagement/src/components/componentsdetails/detils/BasicAssetDetails.vue"
+      ],
+      "allowedQueryKeys": [
+        "code"
+      ],
+      "modeKey": "code",
+      "storeFile": "vue-assetmanagement/src/stores/assetStore.ts",
+      "storeIdKey": "recordcode",
+      "submitMode": "store-update",
+      "submitIdKey": "recordcode",
+      "specFile": "vue-assetmanagement/src/components/componentsdetails/detils/__tests__/AssetForm.spec.ts",
+      "behaviorAsserted": false
+    },
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/ContractForm.vue",
+      "routeName": "ContractForm",
+      "entryFiles": [
+        "vue-assetmanagement/src/components/componentsdetails/ContractDetails.vue"
+      ],
+      "allowedQueryKeys": [
+        "code"
+      ],
+      "modeKey": "code",
+      "storeFile": "vue-assetmanagement/src/stores/contractStore.ts",
+      "storeIdKey": "recordcode",
+      "submitMode": "store-update",
+      "submitIdKey": "recordcode",
+      "specFile": "vue-assetmanagement/src/components/componentsdetails/detils/__tests__/ContractForm.spec.ts",
+      "behaviorAsserted": false
+    },
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/OutAssetForm.vue",
+      "routeName": "OutAssetForm",
+      "entryFiles": [
+        "vue-assetmanagement/src/components/componentsdetails/OutAssetDetails.vue",
+        "vue-assetmanagement/src/components/componentsdetails/detils/BasicAssetDetails.vue"
+      ],
+      "allowedQueryKeys": [
+        "code",
+        "asset"
+      ],
+      "modeKey": "code",
+      "storeFile": "vue-assetmanagement/src/stores/outAssetStore.ts",
+      "storeIdKey": "recordcode",
+      "submitMode": "store-update",
+      "submitIdKey": "recordcode",
+      "specFile": "vue-assetmanagement/src/components/componentsdetails/detils/__tests__/OutAssetForm.spec.ts",
+      "behaviorAsserted": false
+    },
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/DepartmentForm.vue",
+      "routeName": "DepartmentForm",
+      "entryFiles": [
+        "vue-assetmanagement/src/components/componentsdetails/DepartmentDetails.vue"
+      ],
+      "allowedQueryKeys": [
+        "code"
+      ],
+      "modeKey": "code",
+      "storeFile": "vue-assetmanagement/src/stores/departmentStore.ts",
+      "storeIdKey": "department_code",
+      "submitMode": "store-update",
+      "submitIdKey": "department_code",
+      "specFile": "vue-assetmanagement/src/components/componentsdetails/detils/__tests__/DepartmentForm.spec.ts",
+      "behaviorAsserted": false
+    },
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/UserForm.vue",
+      "routeName": "UserForm",
+      "entryFiles": [
+        "vue-assetmanagement/src/components/componentsdetails/UserDetails.vue",
+        "vue-assetmanagement/src/components/componentsdetails/components/DepartmentEmployeeList.vue"
+      ],
+      "allowedQueryKeys": [
+        "jobcode",
+        "department_code"
+      ],
+      "modeKey": "jobcode",
+      "storeFile": "vue-assetmanagement/src/stores/userStore.ts",
+      "storeIdKey": "employee_jobcode",
+      "submitMode": "store-update",
+      "submitIdKey": "employee_jobcode",
+      "specFile": "vue-assetmanagement/src/components/componentsdetails/detils/__tests__/UserForm.spec.ts",
+      "behaviorAsserted": false
+    }
+  ],
+  "excluded": [
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/AssetTypeForm.vue",
+      "reason": "routes-main-core.ts:175 有路由注册，但当前无编辑跳转入口；接入编辑跳转时必须登记"
+    },
+    {
+      "formFile": "vue-assetmanagement/src/components/componentsdetails/detils/WasteAssetForm.vue",
+      "reason": "只读表单，无编辑跳转入口"
+    }
+  ]
+}
