@@ -11858,3 +11858,12 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **文档同步**：`剩余遗留问题清单.md` 六处（:15 P0-1 落已复核关闭 / 删阶段 0 段 / 删依赖行 / 删阶段 0 工时 / 合计 ~10~17→~9~16 天 / :183 P0 数量 1→0）；`DeepSeekV4pro-audit-20261207.md` :46 后追加勘误块（四句含陈旧行号，不改原文）。
 - **关联**：CT-6（三步验证法）/ CT-7（CI 权威）/ CT-4（先红后绿直证）；BF-215/217/219（同审计报告来源的批次收口先例）；migration-check.yml 步骤⑤（接线告警口径）；账本 :11703（隔离库先例）。
 - **关闭人**：AtomCode ｜ 状态：【已关闭】，2026-12-10
+
+## BF-222【待修复】员工 update 绕过 Service：employee_view.py 直接 perform_update，无 EmployeeService.update_employee——改挂部门竞态未闭合（BF-216 update 侧残留）｜来源：BF-216 范围冻结（2026-12-10 批次 P1-2 执行时留痕）
+
+- **编号说明**：登记前重扫 `^## BF-22\d`，最大号 BF-221（P0-1 迁移复核，2026-12-10，文件尾已核），BF-222 零命中，无撞号。
+- **状态**：🔧 待修复（2026-12-10 登记，另立项——并入 P3 同型收口组 update/destroy 下沉 Service）| 登记日期：2026-12-10
+- **现象/根因**：`EmployeeViewSet.update`（employee_view.py:223-242）经 `perform_update(serializer)` 直落库，不经 `EmployeeService.update_employee`（该方法不存在）。BF-216 写侧守卫 `_ensure_department_not_deleted` 已收口 create 路径（create_employee），但 update 路径（改挂部门）仍走 serializer.save() 直写——「先删部门后改挂员工」竞态在 update 侧未闭合。`partial_update`（:244-246）直接委托 update(partial=True)，钩子挂 update 内即同时覆盖。
+- **修复方向（另立项，本条不实施）**：候选方案 ① 先补 `EmployeeService.update_employee` 收编（对齐 BF-215/216 删除侧下沉先例），视图改调 Service 并在 Service 内挂 `_ensure_department_not_deleted` 守卫；② 或视图保存路径前显式调用守卫。并入 P3-14（清单.md 同型组：update/destroy 下沉 Service + 404 映射），与 P3-1（部门 PUT/PATCH）、P3-2（资产类型 PUT/PATCH）同批收口效率高。
+- **关联**：BF-216（本条为其 update 侧残留——create+建部门父级侧已闭合，update 侧转本条）；BF-215/216（删除侧/写侧守卫下沉先例）；P3-14（清单.md 同型组登记）；employee_view.py:223-246（绕过 Service 的 update/partial_update）。
+- **登记人**：AtomCode ｜ 状态：【待修复】，2026-12-10
