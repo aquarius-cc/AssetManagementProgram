@@ -130,6 +130,7 @@ jobs:
       ALLOWED_HOSTS: localhost
       DB_PASSWORD: ci-dummy-not-real
       REDIS_URL: redis://localhost:6379/0
+      REDIS_CACHE_URL: redis://localhost:6379/1
     steps:
       - uses: actions/checkout@v4
         with:
