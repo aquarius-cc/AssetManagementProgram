@@ -11764,17 +11764,18 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **关联**：BF-210（:11694-11705：修复⑥ perform_destroy→Service 路由先例 / 修复⑤ 弱锁范式 → BF-216 / 执行注记③④ 错误码口径与并发测试三坑）；ADR-001（本修复为域内收敛 DR-1 合规，不构成 ADR 所禁跨域通用服务收敛，不触发其三条复评条件，且其「审计写路径」约束恰因本审计补全而 fulfilled）；M-27（lock_rows_for_move 定序先例）；DR-1/DR-3；G6/G7 豁免名单；CT-4/CT-7。
 - **关闭人**：AtomCode ｜ 状态：【已关闭】，2026-12-07
 
-## BF-216【待修复】部门删除/挂接残余竞态：「校验 SELECT 已过、FK INSERT 晚于删除提交」→ 员工/子部门挂上已软删部门——另立项：写侧对称弱锁+锁内复检（BF-210 修复⑤范式）｜来源：BF-215 修复评审（零 Bug 收口终稿 Phase C）+ BF-210 M-CONC-02/5A 同型先例（账本 :11698-11699）
+## BF-216【部分关闭】部门删除/挂接残余竞态：「校验 SELECT 已过、FK INSERT 晚于删除提交」→ 员工/子部门挂上已软删部门——create+建部门父级侧已闭合（2026-12-10）；update 侧转 BF-222｜来源：BF-215 修复评审（零 Bug 收口终稿 Phase C）+ BF-210 M-CONC-02/5A 同型先例（账本 :11698-11699）
 
 - **编号说明**：顺延取 **BF-216**（与 BF-215 同批登记），无撞号。
-- **状态**：🔧 待修复（2026-12-07 登记，另立项——写侧改动面扩大需独立评审）| 登记日期：2026-12-07
+- **状态**：🔶 部分关闭（2026-12-10，create+建部门父级侧已闭合；update 侧转 BF-222 另立项）| 登记日期：2026-12-07
 - **现象/根因**：写入侧部门校验均为**非锁 SELECT**：员工侧 SlugRelatedField `queryset=Department.objects.all()`（SoftDeleteManager，employee_serializers.py:88-90 Create / :121-123 Update / :175-177 BatchItem），`create_employee` 无部门复检（employee_service.py:242-276 仅查重工号 + IntegrityError 映射）；部门侧 `_resolve_parent` 三分支均非锁（department_service.py:75-76 instance 直透 / :77-83 parent_department_code / :84-88 recordcode）。交错：T2 校验在部门存活时通过 → T1 删除提交（BF-215 行锁复检仅对删除侧生效）→ **软删不删行、FK 只查物理行存在不看 is_deleted** → T2 的 FK INSERT 放行 → 员工/子部门挂上已软删部门。窗口严格限定「校验已过但 FK INSERT 晚于删除提交」——删除提交后常规 API 挂接被 SoftDeleteManager 直接拒绝（窗口收窄，已核验口径）；概率低（毫秒级窗口 + 需并发）但属数据完整性残留。
 - **另立项方案（BF-210 修复⑤范式同型）**：写侧模块级 `_ensure_department_not_deleted` 弱锁守卫——`select_for_update(no_key=True)` PG 判定 / 普通 select_for_update 回落（contract_selector.py:31-37 先例）+ 锁内 is_deleted=False 复检 → AppValidationError（暂定 `DEPARTMENT_NOT_FOUND`，与 BF-210 `CONTRACT_NOT_FOUND` 写侧守卫同型，**错误码与锁强度随另立项拍板**）。**调用点（部门 FK 写入面全枚举，四处）**：① `EmployeeService.create_employee`（employee_service.py:232）；② `EmployeeService.batch_create_employee`（:315，经 `_create_item` :332-333 逐条复用 create_employee——守卫单点双覆盖）；③ 员工更新路径——`EmployeeViewSet.update → perform_update(serializer)`（employee_view.py:223-242，serializer.save() 直落库不经 Service）：或先补 `EmployeeService.update_employee` 收编再挂守卫，或视图保存路径前显式调用守卫——钩子挂 `update` 内即同时覆盖 `partial_update`（:244-246 直接委托 update(partial=True)，不需两处挂）；④ `DepartmentService.create_department`——`_resolve_parent` 返回 parent 后单点挂弱锁+复检，覆盖全部三条父解析分支。**实现三要件**（④）：处于 create_department 既有 `@transaction.atomic`（:91-93）内；按 parent.recordcode 弱锁重取（三分支返回实例均可能 stale，锁内复检与后续计算必须以锁内新行为准）；在 level/path 计算（:117-124）**之前**（锁内新行 level/path 参与计算，兼避并发 move 的 stale 读）。锁序（BF-210 同型）：写侧 员工行→部门行 / 删除侧仅部门行，无死锁环。`batch_update_sort`（:378，仅 sort_order）不列入；bind/unbind/replace_auth_user、change_employee_status 不写部门 FK 不列入。
 - **边界声明**：枚举范围 = **API 写入面**上述四处；seed 命令、管理后台、测试工厂等绕过 API 的 employee_department 直写**不在本轮竞态范畴**（留痕防验收追问）。
 - **回归锚**：`test_department_delete.py::TestDeleteDepartmentResidualRace`——`xfail(strict=True)` 断言修复后期望行为（现状 DID NOT RAISE → XFAIL 绿；**修复后 XPASS → strict 翻红 → 强制摘标记并同步本账本**——翻力固化在 CI）。确定性单线程交错构造（序列化器存活校验 → 删除提交 → create_employee 期望拒绝；race_serializer 夹具外置防假绿——夹具失败报 ERROR 不被 XFAIL 吞）。竞态错误码口径沿 BF-210 执行注记③（:11701）：败者为 400 业务错误码非 404（404 仅来自 get_object 常规走查）。升级真并发用例时：B 组 Event 握手范式（test_asset_contract_race.py:121-163）为模板、避开账本 :11702 三坑（成功方 results 入列 / 持锁期间不发起会阻塞的请求 / worker finally 关连接）；requires_row_lock（skipif sqlite）守卫沿用本文件既有定义。
-- **验证**：待另立项收口时补录（本条为登记留痕，未立项）。
+- **修复（2026-12-10，create+建部门父级侧）**：① `DepartmentSelector.lock_row_for_create_guard`（selectors.py，lock_row_for_delete 与 lock_row_for_update 之间）——锁键 recordcode（防软删后 department_code 复用锁错行）、PG `select_for_update(no_key=True)` 弱锁 / 非 PG 回落普通锁（contract_selector.py:31-37 范式）、`all_objects` + 显式 `is_deleted=False` 锁内复检（SoftDeleteManager 默认排除软删行则锁不到软删行复检失效）、不存在/已软删返回 None；② 模块级守卫 `_ensure_department_not_deleted`（employee_service.py，`_ensure_contract_not_deleted` BF-210 修复⑤范式同型）——None 直接放行（required=False 缺省不误拦）、锁内复检 None → `AppValidationError(DEPARTMENT_NOT_FOUND)`；③ 挂接点：`create_employee`（exists_by_jobcode 后、Employee.objects.create 前）+ `create_department`（`_resolve_parent` 后、level/path 计算前按 parent recordcode 重锁，用锁内新行参与计算，parent=None 不锁）。④ 回归锚 `TestDeleteDepartmentResidualRace` 摘 xfail(strict) 标记转绿；⑤ 新增 `TestDepartmentCreateGuardLockSqlShape`（写侧 FOR NO KEY UPDATE 弱锁形态）+ `TestDepartmentCreateRace`（员工挂接/子部门挂接两条真并发，B 组 Event 握手范式 transaction=True，恰一方成功一方 DEPARTMENT_NOT_FOUND）。⑥ 预存夹具缺陷修复：`race_serializer` 补 `employee_location` 必填字段（employee_serializers.py 已提交态模型必填，夹具未同步致 setup ERROR 被 strict-xfail 吞成 x 假象）。**范围冻结**：本批仅闭合 create+建部门父级侧；update 侧（employee_view.py:223-242 perform_update 直落库）转 BF-222，不宣称 BF-216 全关闭。
+- **验证（2026-12-10）**：CT-4 红绿直证——临时禁用守卫 → `TestDeleteDepartmentResidualRace::test_attach_employee_after_delete_commit_rejected` 红（DID NOT RAISE AppValidationError，判别力得证）→ 恢复守卫 → 绿（1 passed）。`test_department_delete.py` 全文件 **20 passed**（PG 实跑，`TestDepartmentCreateRace` 两条真并发未 skip）。回归 `test_department_service + test_department_create_api + test_employee_view_api + test_employee_queryset_gate` **55 passed**。门禁：ruff check + format --check 全绿；mypy --strict（usermanagement app 37 文件）0 错。
 - **关联**：BF-215（删除侧行锁复检已落地，本条为写侧对称收口——两条合围后「先删后挂」与「先挂后删」双侧均拒绝）；BF-210（:11694-11705，M-CONC-02/5A 修复⑤ 弱锁范式 + 执行注记③④）；ADR-001（不触发）；CT-4（xfail 锚）。
-- **登记人**：AtomCode ｜ 状态：【待修复】，2026-12-07
+- **登记人**：AtomCode ｜ 状态：【部分关闭】，2026-12-10（create+建部门父级侧闭合；update 侧转 BF-222）
 
 ## BF-217【已关闭】【批次1 功能阻断止血】前端 S1–S4（分页单向绑定×2 / 绑定账号接线断链 / search 清空语义收敛）+ 后端 search 门面参数启用（auth/role 两端）｜来源：批次1 功能阻断止血终稿方案 v4.1（2026-12-08 批准执行）；S1–S4 为批次1 审计内部序号（与 BF-215 来源审计的 S 段无涉）
 
@@ -11823,3 +11824,34 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **修复方向（待立项评审，本条不实施）**：管理端建号（system_admin 经 /auth/users/ create）语义上不应签发新账号令牌——新账号应经独立登录流程获取会话。候选方案：①create 响应体剥离 access/refresh，仅返回 user 信息（新账号走 /auth/login/ 自取会话）；②保留 issue_tokens 但改由新账号自身通道消费。**约束**：①属对外 API 响应结构变更（201 响应体字段删减），触发根级 §1.3 [HALT]（对外契约不得单方变更），须评估前端消费方（vue-assetmanagement createAuthUser 当前 unwrapResponse 取 AuthUser，需核是否消费 data.access/refresh）+ api-schema-baseline.json 重导漂移；②需与 BF-126（/auth/users/ create 收口单通道）语义对齐核对。**本批不动理由**：批次3 定稿计划明确「响应体保留，残留风险另行立项」（改结构需 §1.3 [HALT]），故仅登记。
 - **关联**：BF-219（批次3 M4 主体修复——本条为其已知边界①残留面立项）；BF-126（/auth/users/ create 收口 sysadmin 单通道——建号语义对齐核对点）；§1.3 [HALT]（对外 API 响应结构变更触发条件）；AuthService.issue_tokens（services.py:178-182，login/register/create 共用签发——create 路径剥离令牌需评估共用面）；vue-assetmanagement createAuthUser（api/authusers.ts:45-47，前端消费方同步评估点）。
 - **登记人**：AtomCode ｜ 状态：【待修复】，2026-12-09
+
+## BF-221【已关闭】P0-1 迁移目录「结构性隐患」复核：重复编号/空 operations/孤儿迁移三条误报收口 + 迁移图不变量护栏｜来源：`docs/Review/剩余遗留问题清单.md` P0-1（DeepSeekV4pro-audit-20261207.md:34-46 迁移段落复核，2026-12-10 批准执行）
+
+- **编号说明**：登记前重扫 `^## BF-2\d\d`，最大号 BF-220（文件尾已核），BF-221 零命中，无撞号。
+- **状态**：🔒 已关闭（2026-12-10，静态护栏 7/7 + 空库重建实证 + CT-6 三件套绿）| 登记日期：2026-12-10
+- **性质**：勘误型收口——**零 `migrations/*.py` 改动、零 schema 变更、零 API 变更、零 `django_migrations` 记录风险**。
+- **勘误三结论**（原报告「不能直接上线」的迁移段落三条故障表述均不成立）：
+  ① 0002~0012 重复编号是两条 git 分支并存的合法快照，`0019_merge_20260824_1949` 依赖 `(0012_fill_recordcodes, 0018_alter_outasset_outasset_type)` 双亲已汇合；Django 按完整迁移名 + dependencies 建图，数字前缀仅供开发者参考。
+  ② `0010_migrate_paid_record_to_json` 非孤儿，是 0019_merge 的传递祖先（链 0009 → 0010_migrate → 0011_remove → … → 0018 → 0019_merge）。
+  ③ 原三函数（parse_text_payment_record 等）已随墓碑化删除（0010:24-34），文本→JSON 由 `0025_backfill_legacy_data` 操作 4（backfill_paid_records）唯一接管；原文引用的 `0010…:163-165` 系陈旧行号（现文件仅 52 行）。
+- **护栏交付**：新增 `scripts/tests/test_migration_graph_invariants.py`（纯 AST 静态分析，零 DB/零 Django 导入），三不变量：#1 每 app 恰一个 intra-app sink 且无孤儿（口径区别于 `MigrationLoader.leaf_nodes`——跨 app 依赖如 assetmanagement.0023→usermanagement.0017 会改变全局叶，故 usermanagement 全局叶数为 0，本护栏只判 app 内连通性）；#2 同数字前缀分支（assetmanagement 0002~0012 / authusermanagement 0002,0003 / usermanagement 0002~0005）全部是 sink 祖先（已汇合）；#3 「空 operations 且保留模块级函数」存量**双向集合相等**白名单（多出→新存量未登记红；少出→白名单 stale 红）。解析忽略 `swappable_dependency(...)` 等 Call 形依赖（均为跨 app auth 依赖，usermanagement 0010/0013/0015 各一处，对本 app 内图无影响）。**红灯三连**（G6，tmp_path 合成夹具零真实迁移改动）：断链→双 sink 证红 / 未汇合分支→group ⊄ 祖先闭包证红 / 未登记空操作函数→双向漂移证红，三红均实证无假绿。
+- **实现注记（执行期发现，红跑暴露后修正）**：首版 `_intra_app_sinks` 的 incoming 收集遍历全图 `graph.values()`，跨 app 边（assetmanagement.0023→usermanagement.0017）污染 usermanagement incoming 致 sink=0 假红——修正为只遍历本 app 节点作依赖发起方（G2 口径「只计本 app 内被依赖」）。此即「intra-app sink ≠ leaf_nodes」的实证。
+- **CT-6 三步证据（2026-12-10 实跑，权威以 CI 为准 CT-7）**：① `makemigrations --check --dry-run` → No changes detected；② `migrate --plan` → No planned migration operations（现库全应用）；③ `showmigrations assetmanagement` → 37 条全 `[X]`（含 0010/0019 墓碑与 0025/0026）。
+- **空库重建实证（路径 1，本地 PostgreSQL 可用）**：`createdb p0_fresh_check` → `DB_NAME=p0_fresh_check python manage.py migrate --noinput` **exit 0 全量成功** → 重建后 `makemigrations --check --dry-run` **零漂移** → `dropdb p0_fresh_check` 清理（密码经临时 PGPASSFILE 传递用后即删，不落命令行不打印）。**P0-1「新库可能无法重建 schema」结论被直接证伪**。
+- **后端全量测试（隔离库，串行）**：`DB_NAME=p0_1_isolated python -m pytest --create-db`（账本 :11703 共享库互踩教训 → 隔离库先例；不与任何其他 pytest 并发）→ **2788 passed / 1 xfailed / exit 0**（1819.66s ≈ 30 分钟）。teardown 告警如实留痕：`test_p0_1_isolated` 销毁时「其他用户正在使用数据库」1 会话——系 pytest-django 测试库生命周期收尾告警，**非测试失败**（2788 全过、exit 0），与 :11703 记载的环境性互踩形态不同源（彼为并行会话阻塞 flush 致 2 failed/7 errors，本批串行独占无此症）。
+- **范围外发现（10 节点「空 operations + 模块级函数」存量白名单，本批只锁定不新增/不残留，不判定业务处置；若纳入 CI 变更面会被 migration-check.yml 步骤⑤接线告警命中）**：
+  | 节点 | 理由分类 |
+  |:--|:--|
+  | assetmanagement.0002_rename_am_asset_ty_parent… | TAKEN_OVER_BY_0025_OPS_2_3 |
+  | assetmanagement.0009_fill_recycle_record_code_unique | DEAD_FIELD_REMOVED（recycle_record_code 已移出 model，全仓仅 0008/0009 迁移文件命中，**非 0025 接管**） |
+  | assetmanagement.0011_assettype_recordcode… | TAKEN_OVER_BY_0025_OPS_1（_RECORDCODE_PREFIXES 三模型 + backfill_recordcodes） |
+  | authusermanagement.0003_authuser_recordcode… | PARALLEL_BRANCH_DEAD（待核查） |
+  | usermanagement.0002_rename_idx_department_parent… | PARALLEL_BRANCH_DEAD |
+  | usermanagement.0003_fix_parent_fk_to_recordcode | PARALLEL_BRANCH_DEAD |
+  | usermanagement.0004_department_is_deleted… | PARALLEL_BRANCH_DEAD |
+  | usermanagement.0005_rbac_permission_tables | MOVED_TO_0015_0016 |
+  | usermanagement.0009_add_system_config_manage_permission | MOVED_TO_0017 |
+  | usermanagement.0012_grant_unregistered_write_to_asset_admin | PARALLEL_BRANCH_DEAD（待核查） |
+- **文档同步**：`剩余遗留问题清单.md` 六处（:15 P0-1 落已复核关闭 / 删阶段 0 段 / 删依赖行 / 删阶段 0 工时 / 合计 ~10~17→~9~16 天 / :183 P0 数量 1→0）；`DeepSeekV4pro-audit-20261207.md` :46 后追加勘误块（四句含陈旧行号，不改原文）。
+- **关联**：CT-6（三步验证法）/ CT-7（CI 权威）/ CT-4（先红后绿直证）；BF-215/217/219（同审计报告来源的批次收口先例）；migration-check.yml 步骤⑤（接线告警口径）；账本 :11703（隔离库先例）。
+- **关闭人**：AtomCode ｜ 状态：【已关闭】，2026-12-10
