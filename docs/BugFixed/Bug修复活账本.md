@@ -11908,7 +11908,7 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
   - 护栏：scripts/check_frontend_invariants.py 新增模式不变量（剥离 HTML 注释后正则 `v-model:[a-zA-Z-]+=["']\s*slotProps\.` 命中即 BLOCKING）；scripts/tests/test_frontend_invariants.py 扩展三态红夹具（违规命中/注释内不命中/other.search 不命中，复用既有 _run(tmp_path, ...) 范式）；既有 test_real_repo_default_root_green 原样保留（接入后自动红→绿，禁止弱化 assert fr.main([]) == 0）。CI 编排脚本不改（GUARD_REAL_REPO_ANCHORS 锚点已含该文件）。
   - 测试补齐：3 新建（requestErrors.spec / useAssetCodeResolver.spec / ContactsView.spec 含状态透传）+ 9 既有补例（DashboardStatCard icon 组件对象 / useAssetListConfig 过期响应 / detils/OutAssetForm query 复位 / DepartmentManagement AxiosError 不弹全局 / DepartmentTree 展开态 / NotificationList 已读 tag / AssetLogsView 重试+key / DepartmentFormDialog 校验失败静默 / useDepartmentCache null 非负缓存）。
   - R2：tokenRefresh.ts:98-99 注释订正（响应丢失时新 refresh 未落盘；真实兜底为 request.ts:197-206 轮换竞态重放）+ tokenRefresh.spec.ts 补 1 例（两轮同 refresh → 第 2 轮 400 不无限重试）。
-- **已知边界（显式留痕，转后续批次）**：① R1——requestErrors AuthFailureKind 取消三态化暂缓（isRequestCanceled 短路已修 P4-12#10 语义，三态化独立批次）；② P4-7 残余——DepartmentTree O(n·h) 全量重建的进一步优化暂缓（c4d2b6f 结构共享已修主体）；③ P4-10 抽共享函数——菜单/路由双通道口径已修（16857e0 M12 权限码双轨归零），抽共享函数暂缓。对齐 BF-219 已知边界范式。
+- **已知边界（显式留痕，转后续批次）**：① R1——requestErrors AuthFailureKind 取消三态化暂缓（isRequestCanceled 短路已修 P4-12#10 语义，三态化独立批次）；② ~~P4-7 残余——DepartmentTree O(n·h) 全量重建的进一步优化暂缓（c4d2b6f 结构共享已修主体）~~ **已闭合（BF-226，2026-12-11）**：P5-2 memo 摊还落地（sumSubtreeEmployees 可选 WeakMap + processNodes 第 4 参透传，首建/重算 getter 计数实测 2N，静态六点核对 + 计数断言全绿）；③ P4-10 抽共享函数——菜单/路由双通道口径已修（16857e0 M12 权限码双轨归零），抽共享函数暂缓。对齐 BF-219 已知边界范式。
 - **执行约束**：Step 1a（护栏先红）与 1b（批量替换转绿）同一批次完成，不拆推送（避免 CI 中间态红）；中途暂停则 A-70 维持「进行中」不翻牌。已按约束执行：1a 红（13 文件命中）与 1b 绿同批，A-70 护栏真绿后翻牌。
 - **本次工作验证证据（2026-12-11）**：
   - P4-9 零残留：`rg -n 'v-model:[a-zA-Z-]+=.slotProps\.' vue-assetmanagement/src --glob '*.vue'` 0 命中（13 文件 39 行全改单向 :bind，三事件行保留）。
@@ -11916,4 +11916,20 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
   - 回归：`npx vitest run src/components/componentsdetails/__tests__` 20 files / 72 tests passed（prettier 重排后复跑确认语义不变）；Step 2 十二 spec 合跑 118 tests passed。
   - 门禁（本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）：type-check / lint:ci / format:check（prettier 修复 16 文件后全绿）/ test:coverage exit 0；CT-7 版本打印 vitest 4.1.11 / @vitest/coverage-v8 4.1.11。
 - **关联**：BF-224（阶段 3 收口，编号顺延依据）；BF-223（批次 -1 基线先例）；A-70（本条 slotProps 重复实现登记，已关闭）；清单.md P4-1~P4-12/P5-1~P5-3（本条落点）；CT-4（回归屏障+红绿配对）/CT-7（版本打印）；DR-2（重复 UI 面）；DR-5；FR-5~FR-8 护栏族（本条新增模式不变量 FR-M 同族接入）。
+- **登记人**：AtomCode ｜ 状态：【已关闭】，2026-12-11
+
+## BF-226【已关闭】阶段 5 性能收尾「零 Bug 收口」：P5-1 部门切换失败清空旧列表 + P5-2 子树求和 memo 摊还 O(n)（P4-7 残余 O(n·h) 闭合）+ P5-3 空串键哨兵统一与去深监听（契约注记留痕）｜来源：docs/Review/剩余遗留问题清单.md 阶段 5 定稿方案（2026-12-11 批准执行）
+
+- **编号说明**：登记前重扫 `grep -c '^## BF-226'`（0 命中），文件尾最大号 BF-225（:11901，已关闭），无撞号。
+- **状态**：✅ 已关闭（2026-12-11，Step 1~5 全绿；覆盖率与变异分权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）| 登记日期：2026-12-11
+- **P5-1（DepartmentEmployeeList.vue）**：`resetFilters()`（:376-382）加 `employeeList.value = []`——部门 watch（departmentCode/isRoot/departmentTree 变化）触发加载前即清空，新部门加载失败不残留旧部门列表；`handleStatusFilterChange` 不经过本函数 → 筛选加载失败保留旧列表（对照测试锚）。fail-fast 语义保持（单部门失败整批抛出，bd4d658 限流 ≤5 不变）。
+- **P5-2（utils/departmentTree.ts + DepartmentTree.vue）**：`sumSubtreeEmployees` 增可选 `memo?: WeakMap<DepartmentTreeNode, number>`（默认行为不变，DepartmentInfoCard.vue:153 不传 memo，A-66 单源保持）；`processNodes` 增第 4 参 memo——:191 递归透传 / :201 复用分支 `memo.set(node, prev.employee_count ?? 0)`（缓存处理后值，复用即值未变）/ :208 重建分支 `sumSubtreeEmployees(node, memo)` / :237 treeData 每次新建 memo。P4-7 残余 O(n·h) 全量重建闭合（BF-225 已知边界②销项）。
+- **P5-3（GroupedAssetChildTable.vue + CommonList.vue）**：`getSelectionKey`（`asset_code || undefined`）与 `getRowKey`（`?? ''`，仅 :row-key）拆分；sync/handleSelectionChange 键源统一 getSelectionKey（`!== undefined` 判断）；rows/selectedKeys 两 watch 去 deep（依据：useGroupChildrenCache.ts:143-146 覆盖式替换 + useGroupedAssetSelection.ts:74/97/102 恒整体替换）。utils/tableSelection.ts 零改动（:55 buildContext 跳过 / :86 applyAllRows 强制 false / :127 applySymmetricDiff continue 三处 undefined 分支天然兼容）。回抛 :268 仍 `emit('selection-change', rows)` 行对象数组，签名不变。
+- **验证证据（2026-12-11）**：
+  - 静态六点：utils 递归透传 memo / DepartmentTree :191 / :201 / :208 / :237 / utils 零改动兼容（tableSelection.ts 三处 undefined 分支）——逐行核对在位。
+  - 测试：utils departmentTree.spec memo 差分 3 例（冷/热相等、改节点后热 memo 旧值无 memo 新值、缺省等价）；DepartmentTree.spec 计数断言 3 例（首建实测 400=2N ≤4N / 重算实测 400=2N ≤8N / 深链身份复用）；GACT 分触发源 4 例（keys 零 toggle / rows 恰 1 次 toggle(false,true) / 同对象新数组恰一次 rows / 深层字段变更不触发）；DepartmentEmployeeList.load.spec 2 例（切 B 失败长度 0 / 筛选失败保留旧列表）。合跑 59+20+9 全绿。
+  - 计时口径注记（diag 实证）：treeData computed 在 setProps 内部 flush（模板 :data 绑定）即被求值——reset 必须在 setProps 前、读数在 flush 后；cachedProcessed/cachedSource 模块级状态跨用例残留，mount data:[] 即重置复用基线。
+  - 门禁（本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）：type-check / lint:ci / format:check 全绿（GACT spec prettier 重排后复跑）。
+- **已知边界（显式留痕）**：① buildContext undefined 键——tableSelection.ts:50 `desired.add(String(key))` 对 undefined 产字符串 "undefined"；当前无调用方传 undefined 键（GACT/CommonList 键源均不产 undefined），纯防御约定，默认不动（维持 utils 零改动原则）；如纳入则一行 `if (key !== undefined)`，视为 utils 零改动的显式例外，需单独批准。② GACT 去 deep 前提——生产唯一调用方 GroupedAssetTable 经 useGroupedAssetSelection 恒整体替换 selectedCodes（:74/97/102，已 grep）；未来新增就地 mutate 调用方（push/splice/索引赋值同一数组）须恢复 deep 或改父组件整体替换，否则信念集陈旧（浅 watch 漏触发真因：getter 返回同一引用 → Object.is 相等 → 不回调；Vue 3 Proxy 本身可追踪数组索引/length 变更）。对照：CommonList.vue:359-363 selectedKeys watch 保留 deep（生产零调用方，兼容就地变更）。③ 空串 asset_code 真实出现概率未佐证（需后端唯一性与样例数据），本条为防御性加固，不改正常路径。
+- **关联**：BF-225（阶段 4 收口，已知边界②为 P4-7 残余 O(n·h) 暂缓项，本条闭合）；P4-7（清单 :81，与本条 P5-2 同源映射 :193）；A-66（sumSubtreeEmployees 单源收口，本条 memo 为可选增参不破坏单源）；A-69（syncTableSelection 差集单源，本条 P5-3 键源统一不改 utils）；清单.md P5-1~P5-3（:117-119 本条落点）；CT-4（回归屏障）/CT-7（版本打印）；DR-1（utils 单源）；DR-2（GACT/CommonList 同步模式对照）。
 - **登记人**：AtomCode ｜ 状态：【已关闭】，2026-12-11
