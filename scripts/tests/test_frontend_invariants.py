@@ -174,3 +174,86 @@ def test_bom_composable_count_no_drift(tmp_path, capsys):
         raise AssertionError("useDrift.ts 未出现在 --print 输出")
 
     assert _count(True) == _count(False) == 201
+
+
+# ---------------------------------------------------------------------------
+# [BF-225/P4-9] FR-M：slotProps 伪双向绑定模式不变量（三态红 + 绿）
+# ---------------------------------------------------------------------------
+
+
+def test_vmodel_slotprops_violation_is_red(tmp_path, capsys):
+    """证红①：v-model:current-page="slotProps.currentPage" 命中 → BLOCKING。"""
+    source = (
+        "<template>\n"
+        '  <CommonList v-model:current-page="slotProps.currentPage" />\n'
+        "</template>\n"
+    )
+    rc = _run(tmp_path, source, "")
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "slotProps 伪双向绑定" in out and VUE_RELPATH in out
+
+
+def test_vmodel_slotprops_inside_html_comment_not_matched(tmp_path, capsys):
+    """证红②（防误伤）：注释块内违规样例不得命中（匹配前剥离 <!-- ... -->）。"""
+    source = (
+        "<template>\n"
+        "  <!-- <CommonList v-model:current-page=\"slotProps.currentPage\" /> -->\n"
+        "  <div>ok</div>\n"
+        "</template>\n"
+    )
+    rc = _run(tmp_path, source, "")
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "slotProps 伪双向绑定" not in out
+
+
+def test_vmodel_other_binding_not_matched(tmp_path, capsys):
+    """证红③（防误伤）：v-model:search="other.search" 非 slotProps. 成员访问 → 不命中。"""
+    source = (
+        "<template>\n"
+        '  <CommonList v-model:search="other.search" />\n'
+        "</template>\n"
+    )
+    rc = _run(tmp_path, source, "")
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "slotProps 伪双向绑定" not in out
+
+
+def test_strip_html_comments_multiline_block():
+    """strip_html_comments 跨行注释块整体剥离（含块内 v-model 样例）。"""
+    source = (
+        "<template>\n"
+        "  <!--\n"
+        '  <C v-model:page-size="slotProps.pageSize" />\n'
+        "  -->\n"
+        "</template>\n"
+    )
+    stripped = fr.strip_html_comments(source)
+    assert "slotProps" not in stripped
+    assert "<template>" in stripped
+
+
+def test_real_repo_vmodel_slotprops_hits_match_13_files(tmp_path):
+    """FR-M 命中集合基线（BF-225 收口前 13 文件；收口后由真仓绿锚 test_real_repo_default_root_green 覆盖转 0）。
+
+    用 tmp_path 夹具构造 13 个违规文件，不依赖 fr 全局 VUE_SCOPE_DIR（--root 注入）。
+    """
+    base = tmp_path / "vue-assetmanagement" / "src" / "components" / "componentsdetails"
+    base.mkdir(parents=True, exist_ok=True)
+    names = [
+        "BrokenAssetDetails", "ContractDetails", "DamagedAssetDetails",
+        "DepartmentDetails", "FoundAssetDetails", "HardDiskSNDetails",
+        "LostAssetDetails", "OutAssetDetails", "RecycleAssetDetails",
+        "RepairAssetDetails", "StorageDetails", "UnregisteredAssetDetails",
+        "WasteAssetDetails",
+    ]
+    for name in names:
+        (base / f"{name}.vue").write_text(
+            '<template>\n  <CommonList v-model:current-page="slotProps.currentPage" />\n</template>\n',
+            encoding="utf-8",
+        )
+    hits = fr.scan_vmodel_slotprops(tmp_path / "vue-assetmanagement" / "src")
+    assert len(hits) == 13
+    assert all(h.startswith("components/componentsdetails/") for h in hits)

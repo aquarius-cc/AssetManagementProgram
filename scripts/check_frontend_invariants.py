@@ -23,6 +23,13 @@ logical_line_count 对齐：BR-4 为物理跨度行数 - 空行 - '#' 注释行�
        原口径误排除 userStore.ts 致 31/32 假绿盲区）。
        严格模式：超限即红，无台账豁免（当前全仓 stores 均 ≤500，无存量登记必需）。
 
+  FR-M (slotProps 模式不变量，BF-225/P4-9)：检查 src/**/*.vue 中
+       `v-model:*="slotProps.*"` 伪双向绑定——slotProps 为 SmartListContainer
+       默认插槽的只读快照，v-model 回写无效，实际数据流靠 @current-change/
+       @size-change/@search 三事件上行（DR-2 双通道）。命中即红（严格模式，
+       无台账豁免）。匹配前剥离 HTML 注释块（<!-- ... -->）防注释内样例误伤；
+       正则仅认 slotProps. 成员访问，`v-model:search="other.search"` 不命中。
+
 逻辑行口径（FR-6 条文，FR-8/FR-5 script 段沿用）：逻辑行 = 物理行 - 空行 - 整行注释；
 行注释 '//' 与块注释 '/* */' 起止行剔除；行内/行尾注释计入代码行；
 字符串/模板串内的 '//' 与 '/*' 不视为注释。
@@ -149,6 +156,34 @@ def vue_logic_line_count(source: str) -> int:
     """[M-34] FR-5 口径：template 有效行 + script 逻辑行（logical_line_count）。"""
     template_lines, script_lines = extract_vue_sections(source)
     return template_effective_lines(template_lines) + logical_line_count("\n".join(script_lines))
+
+
+# [BF-225/P4-9] FR-M：slotProps 伪双向绑定模式不变量。
+# slotProps 为 SmartListContainer 默认插槽只读快照，v-model 回写无效（DR-2 双通道：
+# 真实数据流靠 @current-change/@size-change/@search 三事件上行）。
+VMODEL_SLOTPROPS_RE = re.compile(r"""v-model:[a-zA-Z-]+=["']\s*slotProps\.""")
+
+
+def strip_html_comments(source: str) -> str:
+    """剥离 HTML 注释块 <!-- ... -->（可跨行），防注释内样例误伤 FR-M 匹配。"""
+    return re.sub(r"<!--.*?-->", "", source, flags=re.DOTALL)
+
+
+def scan_vmodel_slotprops(scope_dir: Path) -> list[str]:
+    """[BF-225/P4-9] FR-M：扫描 *.vue 中 v-model:*="slotProps.*" 命中，返回相对路径列表。
+
+    与 iter_vue_files 同口径（排除 __tests__）；匹配前剥离 HTML 注释。
+    """
+    hits: list[str] = []
+    if not scope_dir.exists():
+        return hits
+    for path in sorted(scope_dir.rglob("*.vue")):
+        if not is_vue_target(path):
+            continue
+        source = strip_html_comments(read_text(path))
+        if VMODEL_SLOTPROPS_RE.search(source):
+            hits.append(path.relative_to(scope_dir).as_posix())
+    return hits
 
 
 def iter_composables(scope_dir: Path):
@@ -321,6 +356,11 @@ def main(argv=None):
         if relpath not in over_limit_vue:
             BLOCKING.append(f"FR-5 台账含已达标条目(须移除/更新): {relpath}")
 
+    # [BF-225/P4-9] FR-M：slotProps 伪双向绑定模式不变量（严格，无台账豁免）
+    vmodel_slotprops_hits = scan_vmodel_slotprops(VUE_SCOPE_DIR)
+    for relpath in sorted(vmodel_slotprops_hits):
+        BLOCKING.append(f"slotProps 伪双向绑定(改单向 :bind, BF-225/P4-9): {relpath}")
+
     if BLOCKING:
         print("[FAIL] 前端规模护栏失败:")
         for item in BLOCKING:
@@ -334,7 +374,8 @@ def main(argv=None):
     print(
         f"[PASS] 前端规模护栏通过(FR-6 composables {len(scanned)} 文件 / {len(over_limit)} 超限已登记; "
         f"FR-8 stores {len(scanned_stores)} 文件 / {len(over_limit_stores)} 超限; "
-        f"FR-5 .vue {len(scanned_vue)} 文件 / {len(over_limit_vue)} 超限已登记)"
+        f"FR-5 .vue {len(scanned_vue)} 文件 / {len(over_limit_vue)} 超限已登记; "
+        f"FR-M slotProps {len(vmodel_slotprops_hits)} 命中)"
     )
     if WARNINGS:
         print("[WARN]")

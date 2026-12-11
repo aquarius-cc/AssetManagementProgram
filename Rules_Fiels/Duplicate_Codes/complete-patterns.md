@@ -1235,6 +1235,14 @@
 - **验证命令**：`npx vitest run src/utils/__tests__/tableSelection.spec.ts`（11 passed）；`npx vitest run src/components/commoncomponents/__tests__/CommonList.selection.spec.ts`（13 passed：vi.spyOn 保 __sel + 差集断言 + 5 新例「增选恰 1 次/清空 2 次/值不变 0 次/翻页全量/跨页回退」）；`npx vitest run src/components/asset/__tests__/GroupedAssetChildTable.spec.ts`（16 passed，含 3 新差集例）。
 - **登记日期**：2026-12-10 | 来源：第6批·Step 6（§1.8 新发现义务登记）| 关联：DR-2；C-21（同批序号范式登记）
 
+### A-70. 【关闭 2026-12-11】13 个 *Details.vue 假双向绑定 slotProps 伪 v-model 与三事件上行双通道（阶段 4·P4-9 收口；DR-2）
+- **状态**：✅ 已关闭 | 关闭日期：2026-12-11
+- **判定**：13 处 slotProps 只读快照赋值无效，靠三事件上行，属 DR-2 重复实现。slotProps 为 SmartListContainer 默认插槽只读快照，`v-model:*="slotProps.*"` 回写无效，真实数据流靠 `@current-change`/`@size-change`/`@search` 三事件上行——双通道同写同一状态，伪 v-model 仅制造「已双向绑定」假象。
+- **位置**：src/components/componentsdetails/ 下 BrokenAssetDetails / ContractDetails / DamagedAssetDetails / DepartmentDetails / FoundAssetDetails / HardDiskSNDetails / LostAssetDetails / RepairAssetDetails / RecycleAssetDetails / UnregisteredAssetDetails / OutAssetDetails / WasteAssetDetails / StorageDetails 各 3 行（v-model:current-page/page-size/search），共 39 行。参照范式：AssetContentDetails.vue:72-74（批次 6 已修）。
+- **修复内容**：13 文件各 3 行 `v-model:current-page/page-size/search="slotProps.*"` → 单向 `:current-page/:page-size/:search="slotProps.*"`，三事件行保留不动（CommonList 双通道 emit :171-177 已核实安全）。防回潮：scripts/check_frontend_invariants.py 新增 FR-M 模式不变量（剥离 HTML 注释后正则 `v-model:[a-zA-Z-]+=["']\s*slotProps\.` 命中即 BLOCKING，严格无台账豁免）；scripts/tests/test_frontend_invariants.py 扩展三态红夹具（违规命中/注释内不命中/other.search 不命中，复用 _run(tmp_path, ...) 范式）+ 13 文件基线夹具；既有 test_real_repo_default_root_green 原样保留（1a 先红 13 命中 → 1b 转绿，未弱化 assert fr.main([]) == 0）。CI 编排脚本不改（GUARD_REAL_REPO_ANCHORS 锚点已含该文件）。
+- **验证命令**：`rg -n 'v-model:[a-zA-Z-]+=.slotProps\.' vue-assetmanagement/src --glob '*.vue'`（0 命中）；`python scripts/check_frontend_invariants.py`（[PASS] FR-M slotProps 0 命中）；`python -m pytest scripts/tests/test_frontend_invariants.py -q`（16 passed，含既有真仓绿锚）；`python scripts/check_ci_orchestration.py`（[PASS]）；`npx vitest run src/components/componentsdetails/__tests__`（20 files / 70 tests passed）。
+- **登记日期**：2026-12-11 | 来源：P4-9 收口（BF-225 职责②）| 关联：BF-225、前端不变量护栏（FR 族模式不变量 FR-M）
+
 ### D-4. ✅ 已关闭 2026-11-02 —— repair/broken/lost/found 四端点无导出列必 500（前端已接导出按钮）
 - **状态**：✅ 已关闭 | 关闭日期：2026-11-02 | 后端 `ae58902`
 - **判定**：四生命周期端点挂 ExportExcelMixin 但未配置 `export_columns`，权限通过后 `workbook` 生成必 500「未配置导出列」；前端已接导出按钮，用户可触达。

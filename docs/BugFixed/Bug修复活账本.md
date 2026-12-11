@@ -11897,3 +11897,23 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **P3 全项核销**：P3-1/2/4/5/6/8/11/12 已闭合（前序批次）；P3-3 保留 400 EMPLOYEE_NOT_FOUND（拍板不改 schema/前端）；P3-7 误报关闭（仅注释订正）；P3-9/10 本条修复；P3-13 注释订正；P3-14 单列 BF-222 关闭。阶段 3 依赖 P2-3/P2-4 已满足（a4c98b4）。
 - **关联**：BF-222（P3-14 员工 update 下沉，本条同批）；BF-218（人员快照/守卫下沉先例）；BF-215/216（写侧守卫下沉先例）；BF-126（注册开关解耦先例，P3-13 注释依据）；清单.md P3-1~P3-14（本条落点）；CT-4/CT-7；DR-1/DR-5；OC-3（日志不落业务值）。
 - **关闭人**：AtomCode ｜ 状态：【已关闭】，2026-12-11
+
+## BF-225【已关闭】阶段 4 前端体验一致性收口（双重职责）：① 追认批次 6 P4 全项落地 + P4-12 全量 20 项矩阵；② 本次 P4-9 假双向绑定 slotProps 系统性收口（13 文件）+ 静态不变量护栏 + 测试盲区补齐（3 新建 + 9 补例）+ R2 注释订正｜来源：docs/Review/剩余遗留问题清单.md 阶段 4 定稿方案（2026-12-11 批准执行）
+
+- **编号说明**：登记前重扫 `rg -n '^## BF-2[0-9]{2}'`（文件尾已核），最大号 BF-224（阶段 3 后端同型收口，:11889，已关闭），BF-225 零命中，无撞号。注：原方案暂定 BF-224，因 BF-224 已被阶段 3 批次占用（b4c30e4 登记），顺延取 BF-225。
+- **状态**：✅ 已关闭（2026-12-11，Step 1~4 全绿；覆盖率与变异分权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）| 登记日期：2026-12-11
+- **职责① 追认批次 6 P4 落地**：P4-1~P4-8、P4-10~P4-12 主体已在批次 6 修复。证据提交：c162a0f（批次 6 基线固化：P3/C-1、P3/C-3、P3/D-4、P5/F-1 等）/ c4d2b6f（DepartmentTree 结构共享 + 展开态重放，P4-7/P5-2）/ e3faa20（notifyCallerError）/ 5c09fc3（AssetListCell 四插槽单源，P4-12#4）/ 5947edb（CommonList syncTableSelection 差集，P4-12#8/P5-3）/ bd4d658（DepartmentEmployeeList 限流 ≤5，P5-1）。P4-12 全量 20 项矩阵见清单.md「P4-12 全量 20 项矩阵」节（第 17 项 useGroupChildrenCache 在途同 key 丢弃已定性为设计，spec 行为锚；第 11 项 Format Excel 1904 不修；第 9/10 项各留 R2/R1 残留标注）。
+- **职责② 本次工作（P4-9 收口，已执行）**：
+  - P4-9：13 个 `src/components/componentsdetails/*Details.vue` 各 3 行 `v-model:current-page/page-size/search="slotProps.*"` 伪双向绑定（slotProps 为只读快照，赋值无效，实际靠 @current-change/@size-change/@search 三事件上行兜底，DR-2 重复实现）→ 改单向 `:current-page/:page-size/:search`，三事件行保留不动。参照范式：AssetContentDetails.vue:72-74（批次 6 已修）。
+  - 护栏：scripts/check_frontend_invariants.py 新增模式不变量（剥离 HTML 注释后正则 `v-model:[a-zA-Z-]+=["']\s*slotProps\.` 命中即 BLOCKING）；scripts/tests/test_frontend_invariants.py 扩展三态红夹具（违规命中/注释内不命中/other.search 不命中，复用既有 _run(tmp_path, ...) 范式）；既有 test_real_repo_default_root_green 原样保留（接入后自动红→绿，禁止弱化 assert fr.main([]) == 0）。CI 编排脚本不改（GUARD_REAL_REPO_ANCHORS 锚点已含该文件）。
+  - 测试补齐：3 新建（requestErrors.spec / useAssetCodeResolver.spec / ContactsView.spec 含状态透传）+ 9 既有补例（DashboardStatCard icon 组件对象 / useAssetListConfig 过期响应 / detils/OutAssetForm query 复位 / DepartmentManagement AxiosError 不弹全局 / DepartmentTree 展开态 / NotificationList 已读 tag / AssetLogsView 重试+key / DepartmentFormDialog 校验失败静默 / useDepartmentCache null 非负缓存）。
+  - R2：tokenRefresh.ts:98-99 注释订正（响应丢失时新 refresh 未落盘；真实兜底为 request.ts:197-206 轮换竞态重放）+ tokenRefresh.spec.ts 补 1 例（两轮同 refresh → 第 2 轮 400 不无限重试）。
+- **已知边界（显式留痕，转后续批次）**：① R1——requestErrors AuthFailureKind 取消三态化暂缓（isRequestCanceled 短路已修 P4-12#10 语义，三态化独立批次）；② P4-7 残余——DepartmentTree O(n·h) 全量重建的进一步优化暂缓（c4d2b6f 结构共享已修主体）；③ P4-10 抽共享函数——菜单/路由双通道口径已修（16857e0 M12 权限码双轨归零），抽共享函数暂缓。对齐 BF-219 已知边界范式。
+- **执行约束**：Step 1a（护栏先红）与 1b（批量替换转绿）同一批次完成，不拆推送（避免 CI 中间态红）；中途暂停则 A-70 维持「进行中」不翻牌。已按约束执行：1a 红（13 文件命中）与 1b 绿同批，A-70 护栏真绿后翻牌。
+- **本次工作验证证据（2026-12-11）**：
+  - P4-9 零残留：`rg -n 'v-model:[a-zA-Z-]+=.slotProps\.' vue-assetmanagement/src --glob '*.vue'` 0 命中（13 文件 39 行全改单向 :bind，三事件行保留）。
+  - 护栏：`python scripts/check_frontend_invariants.py` [PASS]（FR-M slotProps 0 命中；FR-5/6/8 既有面不受影响）；`python -m pytest scripts/tests/test_frontend_invariants.py -q` 16 passed（三态红夹具 + 13 文件基线夹具 + 既有真仓锚点 test_real_repo_default_root_green 原样保留并自动红→绿）；`python scripts/check_ci_orchestration.py` [PASS]（GUARD_REAL_REPO_ANCHORS 锚点未动）。
+  - 回归：`npx vitest run src/components/componentsdetails/__tests__` 20 files / 72 tests passed（prettier 重排后复跑确认语义不变）；Step 2 十二 spec 合跑 118 tests passed。
+  - 门禁（本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）：type-check / lint:ci / format:check（prettier 修复 16 文件后全绿）/ test:coverage exit 0；CT-7 版本打印 vitest 4.1.11 / @vitest/coverage-v8 4.1.11。
+- **关联**：BF-224（阶段 3 收口，编号顺延依据）；BF-223（批次 -1 基线先例）；A-70（本条 slotProps 重复实现登记，已关闭）；清单.md P4-1~P4-12/P5-1~P5-3（本条落点）；CT-4（回归屏障+红绿配对）/CT-7（版本打印）；DR-2（重复 UI 面）；DR-5；FR-5~FR-8 护栏族（本条新增模式不变量 FR-M 同族接入）。
+- **登记人**：AtomCode ｜ 状态：【已关闭】，2026-12-11
