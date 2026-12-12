@@ -10751,9 +10751,9 @@ ci-cd.yml 仅构建 backend 主镜像（`context: ./asset_management_backend`，
 ### 四、复发阈值与升级路径
 
 - 同类丢失**复发 ≥2 次**（不同 SHA/日期任一成立即计数）→ 立即升级加固立项：在 CD gate 或独立护栏中断言 head_sha 上「CI 汇总」check-run **存在且 success**（把「gate 自身存在性」纳入校验，消除本盲区）。
-- 未复发 → 保持【待决策】观测态，无需仓库改动；下次 CI 取证时顺带复核汇总 job 存在性（动作已并入取证惯例）。
+- 未复发 → 加固已于 v2.9.72 落地（fail-open 已闭合），维持【待决策】观测态；复发阈值 ≥2 次条款作为历史立项依据保留；下次 CI 取证时顺带复核汇总 job 存在性（动作已并入取证惯例）。
 
-*登记人：mimo ｜ 状态：【待决策】（平台侧一次性丢 job，attempt2 重跑恢复；复发阈值 ≥2 次触发加固立项），2026-11-01*
+*登记人：mimo ｜ 状态：【待决策】（加固已于 v2.9.72 落地、fail-open 闭合；平台侧一次性丢 job 定性不变，attempt2 重跑恢复；复发阈值 ≥2 次触发加固立项），2026-11-01*
 
 ## BF-170【已关闭】批次 2 P1 行级隔离三连——OP-01 员工域行级隔离旁路（employees action 裸 filter 任意登录用户可枚举全公司员工）+ OP-03 报废批量删除跨部门（不收 user 全表查找）+ OP-02 出库批量删除跨部门（同型，全仓唯一漏网）；配套 G-6/G-7 护栏（批量删除必须携带用户/视图必须接线）防再发｜来源：`docs/Review/merge-codegraph-audit-20261101.md` OP 表 OP-01/OP-02/OP-03（P1）+ 批次 2 执行方案 v1.1（拍板①②）
 
@@ -11680,16 +11680,16 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **关联**：BF-195（A5 三级处置前序，其 3 处豁免由本批接续登记）；merge-audit-2026-11-23.md §2.1.1 收口回执；M-19/OC-3/DR-1。
 - **关闭人**：AtomCode ｜ 状态：【已关闭】，2026-11-25
 
-## BF-209【待修复】资产选择器存量覆盖率债——`_apply_exact_filters` 等筛选辅助未覆盖（M-PERF-02/03 批次门禁 88.66%<90%）｜来源：批次 2 性能收敛 CT-2 门禁实测（2026-11-25）
+## BF-209【已关闭】资产选择器存量覆盖率债——`_apply_exact_filters` 等筛选辅助未覆盖（M-PERF-02/03 批次门禁 88.66%<90%）｜来源：批次 2 性能收敛 CT-2 门禁实测（2026-11-25）
 
 - **编号说明**：登记前核账本最大号 **BF-208**（文件尾已核），顺延取 **BF-209**，无撞号。
-- **状态**：📋 已登记（2026-11-25，用户拍板：存量债下批补测，批次 2 不扩 scope）| 登记日期：2026-11-25
+- **状态**：🔒 已关闭（2026-12-12，全量口径三目标聚合 ≥90%，CI 权威待复核）| 登记日期：2026-11-25
 - **现象**：批次 2 覆盖率门禁（目标模块 ≥90%）实测 88.66%（441 语句/50 未覆盖）。缺口归属逐行甄别：`apps/assetmanagement/selectors/asset_selector.py` 86%（33 行未覆盖），全部位于**本批未触碰的存量函数**——`_build_q_filters`（:35,38）、`_apply_exact_filters`（:52-80，asset_type 双尝试 + category 展开两分支）、`get_asset_*` 各按编码取数分支（:116,137-140,192-199,294,301,341,347,353,397,417,473）；`usermanagement/selectors.py` 90%（本批触碰函数均覆盖）；`hard_disk_sn_selector.py` **100%**。非本批引入：本批对 asset_selector 的唯一改动为 `get_all_asset_types` 加 `select_related("parent")`（该函数已覆盖）。
 - **验证证据**：bg-13 干净跑批（单进程 --create-db，无并发）**403 passed 零失败**，`--cov-fail-under=90` exit 1（FAIL Required test coverage of 90% not reached. Total coverage: 88.66%）；同跑批中 ruff/mypy --strict 234 文件 0 错误、三护栏 PASS。
 - **处置**：下批补测以下达 ≥90% 为准——优先 `_apply_exact_filters`（asset_type 双尝试 recordcode/code 两分支 + category 展开命中/未命中两分支）与 `_build_q_filters` 空值短路，约 5-8 个用例；补测完成前不阻塞批次 2 提交（本批触碰函数 100%/90% 已达 CT-2 意图）。
 - **关联**：BF-208（同日批次 1 收口先例）；批次 2 审计票（M-PERF-01~04 + 同域①~④）；CT-2/CT-7（CI 权威）。
-- **关闭人**：AtomCode ｜ 状态：【待修复】，2026-11-25
-- **收口注记（2026-11-26，零 Bug 收口 A2）**：test_asset_selector.py 补 `TestApplyExactFilters`（6 例：空过滤透传 / asset_type 代码转换 / recordcode 直击 / 双尝试未中空集 / category 展开命中/未中）与 `TestCombineSearch`（5 例：无条件空集 / 模糊+精确 AND / 模糊命中精确未中 / 仅模糊 / 仅精确），选择器整组 **131 passed**；asset_selector.py 单文件 86%→**89%**，处置项（_apply_exact_filters 双尝试 + category 展开分支）全部覆盖。提交 `8d5bf35` + `4dd470e`（ruff 收敛）。标题状态【待修复】→ 实测收口，权威覆盖率以 CI 为准（CT-7）。
+- **关闭人**：AtomCode ｜ 状态：【已关闭】，2026-12-12（复核闭合）
+- **收口注记**：v2.9.72 时点单文件 86%→89%；2026-12-12 全量口径三目标聚合 ≥90%（CI 权威待复核），标题状态【待修复】→【已关闭】。
 
 ## BF-210【已关闭】并发竞态：报废取消无锁双审计/双软删 + 合同删除 TOCTOU 可致孤儿 FK（M-CONC-01/02 + 5A 反向竞态配对）｜来源：merge-audit-2026-11-23.md §2.3 批次 3 收口（2026-11-25）
 
@@ -11764,18 +11764,19 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **关联**：BF-210（:11694-11705：修复⑥ perform_destroy→Service 路由先例 / 修复⑤ 弱锁范式 → BF-216 / 执行注记③④ 错误码口径与并发测试三坑）；ADR-001（本修复为域内收敛 DR-1 合规，不构成 ADR 所禁跨域通用服务收敛，不触发其三条复评条件，且其「审计写路径」约束恰因本审计补全而 fulfilled）；M-27（lock_rows_for_move 定序先例）；DR-1/DR-3；G6/G7 豁免名单；CT-4/CT-7。
 - **关闭人**：AtomCode ｜ 状态：【已关闭】，2026-12-07
 
-## BF-216【部分关闭】部门删除/挂接残余竞态：「校验 SELECT 已过、FK INSERT 晚于删除提交」→ 员工/子部门挂上已软删部门——create+建部门父级侧已闭合（2026-12-10）；update 侧转 BF-222｜来源：BF-215 修复评审（零 Bug 收口终稿 Phase C）+ BF-210 M-CONC-02/5A 同型先例（账本 :11698-11699）
+## BF-216【已关闭】部门删除/挂接残余竞态：「校验 SELECT 已过、FK INSERT 晚于删除提交」→ 员工/子部门挂上已软删部门——create+建部门父级侧已闭合（2026-12-10）；update 侧 BF-222 2026-12-11 闭合（d30d7bb）｜来源：BF-215 修复评审（零 Bug 收口终稿 Phase C）+ BF-210 M-CONC-02/5A 同型先例（账本 :11698-11699）
 
 - **编号说明**：顺延取 **BF-216**（与 BF-215 同批登记），无撞号。
-- **状态**：🔶 部分关闭（2026-12-10，create+建部门父级侧已闭合；update 侧转 BF-222 另立项）| 登记日期：2026-12-07
+- **状态**：🔒 已关闭（create+建部门父级侧 2026-12-10；update 侧由 BF-222 d30d7bb 2026-12-11 闭合）| 登记日期：2026-12-07
 - **现象/根因**：写入侧部门校验均为**非锁 SELECT**：员工侧 SlugRelatedField `queryset=Department.objects.all()`（SoftDeleteManager，employee_serializers.py:88-90 Create / :121-123 Update / :175-177 BatchItem），`create_employee` 无部门复检（employee_service.py:242-276 仅查重工号 + IntegrityError 映射）；部门侧 `_resolve_parent` 三分支均非锁（department_service.py:75-76 instance 直透 / :77-83 parent_department_code / :84-88 recordcode）。交错：T2 校验在部门存活时通过 → T1 删除提交（BF-215 行锁复检仅对删除侧生效）→ **软删不删行、FK 只查物理行存在不看 is_deleted** → T2 的 FK INSERT 放行 → 员工/子部门挂上已软删部门。窗口严格限定「校验已过但 FK INSERT 晚于删除提交」——删除提交后常规 API 挂接被 SoftDeleteManager 直接拒绝（窗口收窄，已核验口径）；概率低（毫秒级窗口 + 需并发）但属数据完整性残留。
 - **另立项方案（BF-210 修复⑤范式同型）**：写侧模块级 `_ensure_department_not_deleted` 弱锁守卫——`select_for_update(no_key=True)` PG 判定 / 普通 select_for_update 回落（contract_selector.py:31-37 先例）+ 锁内 is_deleted=False 复检 → AppValidationError（暂定 `DEPARTMENT_NOT_FOUND`，与 BF-210 `CONTRACT_NOT_FOUND` 写侧守卫同型，**错误码与锁强度随另立项拍板**）。**调用点（部门 FK 写入面全枚举，四处）**：① `EmployeeService.create_employee`（employee_service.py:232）；② `EmployeeService.batch_create_employee`（:315，经 `_create_item` :332-333 逐条复用 create_employee——守卫单点双覆盖）；③ 员工更新路径——`EmployeeViewSet.update → perform_update(serializer)`（employee_view.py:223-242，serializer.save() 直落库不经 Service）：或先补 `EmployeeService.update_employee` 收编再挂守卫，或视图保存路径前显式调用守卫——钩子挂 `update` 内即同时覆盖 `partial_update`（:244-246 直接委托 update(partial=True)，不需两处挂）；④ `DepartmentService.create_department`——`_resolve_parent` 返回 parent 后单点挂弱锁+复检，覆盖全部三条父解析分支。**实现三要件**（④）：处于 create_department 既有 `@transaction.atomic`（:91-93）内；按 parent.recordcode 弱锁重取（三分支返回实例均可能 stale，锁内复检与后续计算必须以锁内新行为准）；在 level/path 计算（:117-124）**之前**（锁内新行 level/path 参与计算，兼避并发 move 的 stale 读）。锁序（BF-210 同型）：写侧 员工行→部门行 / 删除侧仅部门行，无死锁环。`batch_update_sort`（:378，仅 sort_order）不列入；bind/unbind/replace_auth_user、change_employee_status 不写部门 FK 不列入。
 - **边界声明**：枚举范围 = **API 写入面**上述四处；seed 命令、管理后台、测试工厂等绕过 API 的 employee_department 直写**不在本轮竞态范畴**（留痕防验收追问）。
 - **回归锚**：`test_department_delete.py::TestDeleteDepartmentResidualRace`——`xfail(strict=True)` 断言修复后期望行为（现状 DID NOT RAISE → XFAIL 绿；**修复后 XPASS → strict 翻红 → 强制摘标记并同步本账本**——翻力固化在 CI）。确定性单线程交错构造（序列化器存活校验 → 删除提交 → create_employee 期望拒绝；race_serializer 夹具外置防假绿——夹具失败报 ERROR 不被 XFAIL 吞）。竞态错误码口径沿 BF-210 执行注记③（:11701）：败者为 400 业务错误码非 404（404 仅来自 get_object 常规走查）。升级真并发用例时：B 组 Event 握手范式（test_asset_contract_race.py:121-163）为模板、避开账本 :11702 三坑（成功方 results 入列 / 持锁期间不发起会阻塞的请求 / worker finally 关连接）；requires_row_lock（skipif sqlite）守卫沿用本文件既有定义。
-- **修复（2026-12-10，create+建部门父级侧）**：① `DepartmentSelector.lock_row_for_create_guard`（selectors.py，lock_row_for_delete 与 lock_row_for_update 之间）——锁键 recordcode（防软删后 department_code 复用锁错行）、PG `select_for_update(no_key=True)` 弱锁 / 非 PG 回落普通锁（contract_selector.py:31-37 范式）、`all_objects` + 显式 `is_deleted=False` 锁内复检（SoftDeleteManager 默认排除软删行则锁不到软删行复检失效）、不存在/已软删返回 None；② 模块级守卫 `_ensure_department_not_deleted`（employee_service.py，`_ensure_contract_not_deleted` BF-210 修复⑤范式同型）——None 直接放行（required=False 缺省不误拦）、锁内复检 None → `AppValidationError(DEPARTMENT_NOT_FOUND)`；③ 挂接点：`create_employee`（exists_by_jobcode 后、Employee.objects.create 前）+ `create_department`（`_resolve_parent` 后、level/path 计算前按 parent recordcode 重锁，用锁内新行参与计算，parent=None 不锁）。④ 回归锚 `TestDeleteDepartmentResidualRace` 摘 xfail(strict) 标记转绿；⑤ 新增 `TestDepartmentCreateGuardLockSqlShape`（写侧 FOR NO KEY UPDATE 弱锁形态）+ `TestDepartmentCreateRace`（员工挂接/子部门挂接两条真并发，B 组 Event 握手范式 transaction=True，恰一方成功一方 DEPARTMENT_NOT_FOUND）。⑥ 预存夹具缺陷修复：`race_serializer` 补 `employee_location` 必填字段（employee_serializers.py 已提交态模型必填，夹具未同步致 setup ERROR 被 strict-xfail 吞成 x 假象）。**范围冻结**：本批仅闭合 create+建部门父级侧；update 侧（employee_view.py:223-242 perform_update 直落库）转 BF-222，不宣称 BF-216 全关闭。
+- **修复（2026-12-10，create+建部门父级侧）**：① `DepartmentSelector.lock_row_for_create_guard`（selectors.py，lock_row_for_delete 与 lock_row_for_update 之间）——锁键 recordcode（防软删后 department_code 复用锁错行）、PG `select_for_update(no_key=True)` 弱锁 / 非 PG 回落普通锁（contract_selector.py:31-37 范式）、`all_objects` + 显式 `is_deleted=False` 锁内复检（SoftDeleteManager 默认排除软删行则锁不到软删行复检失效）、不存在/已软删返回 None；② 模块级守卫 `_ensure_department_not_deleted`（employee_service.py，`_ensure_contract_not_deleted` BF-210 修复⑤范式同型）——None 直接放行（required=False 缺省不误拦）、锁内复检 None → `AppValidationError(DEPARTMENT_NOT_FOUND)`；③ 挂接点：`create_employee`（exists_by_jobcode 后、Employee.objects.create 前）+ `create_department`（`_resolve_parent` 后、level/path 计算前按 parent recordcode 重锁，用锁内新行参与计算，parent=None 不锁）。④ 回归锚 `TestDeleteDepartmentResidualRace` 摘 xfail(strict) 标记转绿；⑤ 新增 `TestDepartmentCreateGuardLockSqlShape`（写侧 FOR NO KEY UPDATE 弱锁形态）+ `TestDepartmentCreateRace`（员工挂接/子部门挂接两条真并发，B 组 Event 握手范式 transaction=True，恰一方成功一方 DEPARTMENT_NOT_FOUND）。⑥ 预存夹具缺陷修复：`race_serializer` 补 `employee_location` 必填字段（employee_serializers.py 已提交态模型必填，夹具未同步致 setup ERROR 被 strict-xfail 吞成 x 假象）。**范围冻结**：本批仅闭合 create+建部门父级侧；update 侧（employee_view.py:223-242 perform_update 直落库）转 BF-222，不宣称 BF-216 全关闭。（2026-12-10 时点表述；update 侧已于 2026-12-11 由 BF-222 d30d7bb 闭合）
 - **验证（2026-12-10）**：CT-4 红绿直证——临时禁用守卫 → `TestDeleteDepartmentResidualRace::test_attach_employee_after_delete_commit_rejected` 红（DID NOT RAISE AppValidationError，判别力得证）→ 恢复守卫 → 绿（1 passed）。`test_department_delete.py` 全文件 **20 passed**（PG 实跑，`TestDepartmentCreateRace` 两条真并发未 skip）。回归 `test_department_service + test_department_create_api + test_employee_view_api + test_employee_queryset_gate` **55 passed**。门禁：ruff check + format --check 全绿；mypy --strict（usermanagement app 37 文件）0 错。
 - **关联**：BF-215（删除侧行锁复检已落地，本条为写侧对称收口——两条合围后「先删后挂」与「先挂后删」双侧均拒绝）；BF-210（:11694-11705，M-CONC-02/5A 修复⑤ 弱锁范式 + 执行注记③④）；ADR-001（不触发）；CT-4（xfail 锚）。
-- **登记人**：AtomCode ｜ 状态：【部分关闭】，2026-12-10（create+建部门父级侧闭合；update 侧转 BF-222）
+- **收口注记**：update 侧由 BF-222 d30d7bb 2026-12-11 闭合（EmployeeService.update_employee 下沉 + 视图改调 Service + 变更字段审计快照，test_employee_update_api 16 passed）；create+建部门父级侧 2026-12-10 已闭合（本条 :11775 修复段）。BF-216 全关闭。
+- **登记人**：AtomCode ｜ 状态：【已关闭】，2026-12-12（create+建部门父级侧 2026-12-10；update 侧由 BF-222 d30d7bb 2026-12-11 闭合）
 
 ## BF-217【已关闭】【批次1 功能阻断止血】前端 S1–S4（分页单向绑定×2 / 绑定账号接线断链 / search 清空语义收敛）+ 后端 search 门面参数启用（auth/role 两端）｜来源：批次1 功能阻断止血终稿方案 v4.1（2026-12-08 批准执行）；S1–S4 为批次1 审计内部序号（与 BF-215 来源审计的 S 段无涉）
 
