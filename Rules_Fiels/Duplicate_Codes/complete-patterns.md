@@ -1243,6 +1243,20 @@
 - **验证命令**：`rg -n 'v-model:[a-zA-Z-]+=.slotProps\.' vue-assetmanagement/src --glob '*.vue'`（0 命中）；`python scripts/check_frontend_invariants.py`（[PASS] FR-M slotProps 0 命中）；`python -m pytest scripts/tests/test_frontend_invariants.py -q`（16 passed，含既有真仓绿锚）；`python scripts/check_ci_orchestration.py`（[PASS]）；`npx vitest run src/components/componentsdetails/__tests__`（20 files / 70 tests passed）。
 - **登记日期**：2026-12-11 | 来源：P4-9 收口（BF-225 职责②）| 关联：BF-225、前端不变量护栏（FR 族模式不变量 FR-M）
 
+### A-71. 【关闭 2026-12-12】硬盘 PATCH 与 batch_save 的 ASSET_MISMATCH 双实现收敛 _reject_foreign_asset 单源（批次 4·G5；DR-1）
+- **状态**：✅ 已关闭 | 关闭日期：2026-12-12
+- **判定**：hard_disk_sn_service.py 内两处独立的「禁止跨资产改挂 → ASSET_MISMATCH」实现——`_validate_asset_rebind`（PATCH 守卫，:210-223）与 `_resolve_targets`（batch_save 守卫，:235-240）各持一份等值判断 + 抛错，违反 DR-1；另有次级重复：create() :46-47 与 _validate_asset_rebind :216 各写 `isinstance(ref, Asset)` → recordcode 归一。BF-218 M8 / P2-5 已关闭，本条为留痕型重构（任何行为变化等于重开 P2-5）。
+- **修复内容**：_resolve_asset 之后新增两个私有静态方法——`_normalize_asset_ref(ref)`（None→None / Asset→getattr(recordcode, None) / 其余→str(ref)，getattr 形态保住「Asset 实例 recordcode 为空 → None → ASSET_NOT_FOUND」分支语义）+ `_reject_foreign_asset(bound_rc, target_rc, *, detail)`（等值即 return，否则抛 AppValidationError(error_code="ASSET_MISMATCH")，detail 由调用方传入保留两种既有文案，前端只消费 error_code 契约不受影响）。三处接线：create() 可见性归一改用 helper（data 内原始 asset_ref 不动）/ _validate_asset_rebind 步骤 3 归一 + 步骤 5 可见性先行后调 helper / _resolve_targets 归属校验换用 helper。文档串过期的「对齐 batch_save :203-204」改为指向 _reject_foreign_asset 单源。五步语义零变化：步骤 4 同资产早退保持在 _resolve_asset 解析前、ref is None 仍抛 ASSET_MISMATCH、batch_save 文案原样。可见性解析留在调用方不进 helper（batch_save 已 :158 解析过，helper 再解析会多一条查询并改变变异命中面——共享的是「拒跨资产」规则不是「解析时机」）。
+- **验证命令**：`pytest apps/assetmanagement/tests/test_hard_disk_sn_service.py apps/assetmanagement/tests/test_hard_disk_sn_service_integrity.py -q`（35 passed）；先红后绿：`test_reject_foreign_asset_helper_is_single_source` 重构前 AttributeError 红 → 实现后绿，`test_cross_asset_guard_consistent_between_patch_and_batch_save` 双路径口径回归锁前后皆绿；`python scripts/check_file_length_guard.py --print`（hard_disk_sn_service.py 273 逻辑行 ≤500，DR-5）；ruff check + format --check + mypy 全绿。零迁移、零 API schema 变更。
+- **登记日期**：2026-12-12 | 来源：批次 4·G5（BF-223 留尾收口）| 关联：BF-218 M8、A-70（FR 族护栏格式先例）、DR-1/DR-5
+
+### A-72. 【关闭 2026-12-12】子资源缓存失效 FR-C 静态护栏（invalidateByRoot 面，批次 4·G8；FR 族模式不变量）
+- **状态**：✅ 已关闭 | 关闭日期：2026-12-12
+- **判定**：assetCache.ts 是 DR-1 内核（invalidateByRoot 私有不导出 + 三薄壳 + writeThenInvalidate 时序），14 个子资源接入点在 7 个模块；但无任何静态护栏防止新增端点漏接或有人直调 clearCacheByPattern（A-55 fire-and-forget 复发形态），验证此前靠人工 rg。subResourceCache.spec.ts 覆盖运行时语义但非静态防回潮。
+- **修复内容**：新建 scripts/cache_invariant.py FR-C1~C6 七规则——C1 内核私有禁导出（`function invalidateByRoot(` 私有声明必须存在，export 形态即红）/ C2a 8 业务模块禁直调 clearCacheByPattern / C2b A-55 精确形态（`const X = (await )?unwrapResponse(` 且同一箭头函数方法体含 invalidate…( 才红，纯读路径/豁免 update 放行）/ C3 7 子资源模块各 ≥2 次 invalidateSubResourceCache / C4 根字面量精确匹配 / C5 damaged 批删宽失效禁逐条、其余批删带 codes / C6 recycle·out·damaged 各 ≥2 次 invalidateAssetCache。存在性门控：src/api/ 缺失或业务模块为 0 → WARNINGS 跳过不写 BLOCKING（照 check_frontend_invariants.py iter_vue_files 范式，防既有 _run 夹具集体变红）。check_frontend_invariants.py main() 薄接线并入 BLOCKING。**不登记 check_ci_orchestration.py 锚点**（GUARD_REAL_REPO_ANCHORS 只装自测文件且强制 test_real_repo_default_root_green，登记纯 helper 会判红；cache_invariant.py 由 test_scripts_length_guard.py glob("*.py") 自动受检 ≤500 逻辑行，单向硬约束零登记）。实测订正三处：C2b 窗口收窄为箭头函数方法级（对象级窗口误判 asset.ts:349 timeline GET）/ C5 仅约束批删调用（damaged 单删带 [code] 合法）/ damaged 禁逐条正则排除 batch-delete URL 子串。subResourceCache.spec.ts 增量 3 条薄壳→clearCacheByPattern 调用序列契约断言（静态护栏运行时桥接）。enableCache 重启用须补 7 个 update 接入边界**不纳入**本批（[待确认] 留痕）。
+- **验证命令**：`python scripts/cache_invariant.py`（[PASS] 7/7 子资源模块）；`python scripts/check_frontend_invariants.py`（[PASS] FR-C 缓存护栏 7/7）；`python -m pytest scripts/tests -q`（210 passed，含 7 条 FR-C 夹具：4 红自建完整 8 模块树 + 1 绿 + 门控跳过 + 真仓绿锚）；`python scripts/check_ci_orchestration.py`（[PASS] 锚点未动）；`npx vitest run src/api/__tests__/subResourceCache.spec.ts`（27 passed）。零迁移、零后端改动。
+- **登记日期**：2026-12-12 | 来源：批次 4·G8（BF-223 留尾收口）| 关联：A-70（FR-M 同族格式先例）、BF-164/A-55（缓存失效收敛先例）、FR 族护栏（FR-5~FR-8 + FR-M 同族接入）、DR-1/DR-5
+
 ### D-4. ✅ 已关闭 2026-11-02 —— repair/broken/lost/found 四端点无导出列必 500（前端已接导出按钮）
 - **状态**：✅ 已关闭 | 关闭日期：2026-11-02 | 后端 `ae58902`
 - **判定**：四生命周期端点挂 ExportExcelMixin 但未配置 `export_columns`，权限通过后 `workbook` 生成必 500「未配置导出列」；前端已接导出按钮，用户可触达。
@@ -1370,11 +1384,11 @@
 - **命名冲突警示**：`@mixin section-title` 已被 dashboard 占用 → B-26 新 mixin 必须命名 `section-title-block`（同 `@use ... as *` 时两文件同名 mixin 静默覆盖且编译不报错）。
 - **B-26 事实订正**：原「亮色两值同值 / 暗色不跟随」两条观感结论均不成立——`common-forms.scss:80-84` 实为 `var(--color-primary-lighter)` 双 stop（同值恒生效 → 亮色平涂 `#ecf5ff`，fallback `#f0f7ff`/`#e8f4ff` 永不生效）；暗色 `variables.css:131` 重定义该变量为 rgba(.1)（会跟随，只是平涂）。B-26-② 改 `var(--gradient-card-highlight)` 后：双主题均由平涂→渐变，验收=5 页双主题目视（影响面=`@include form-container` 恰 5 文件，scoped 不穿透子组件）。
 
-### D-10. 【批次 11 登记 2026-11-05】合同付款局部映射领域归属判定（待核查区，不动手）
+### D-10. 【批次 11 登记 2026-11-05】合同付款局部映射领域归属判定——✅ 已解决（批次4b C-16 收编 statusMapping 单源）
 - **位置**：`vue-assetmanagement/src/components/componentsdetails/detils/ContractPaymentRecord.vue:180-191`（局部映射两枚：statusMap 3 键 pending/approved/deleted / paymentMethodMap 4 键 bank_transfer/cash/check/other）。
 - **领域归属判定**：合同付款子域自身枚举（付款状态 / 付款方式），非跨域复用面——前端当前无合同域共享 constants 落点，组件内单消费方，不构成重复。
-- **迁移触发条件**：出现第 2 个消费方 → 落点 `src/constants/contract.ts`（同 A-54 域常量收敛口径）。
-- **本批不动手**：仅登记待核查区，留待触发条件满足时按上条迁移。
+- ~~**迁移触发条件**：出现第 2 个消费方 → 落点 `src/constants/contract.ts`（同 A-54 域常量收敛口径）。~~ **已解决（批次4b C-16 域2，2026-12-13 翻牌核验）**：两枚局部映射已物理收编至 `statusMapping.ts` 单源——付款状态映射（PAYMENT_STATUS_MAP，:252-260 区）与支付方式映射（PAYMENT_METHOD_MAP + getPaymentMethodText，:113-123，:112 注释明写「收编 ContractPaymentRecord paymentMethodMap」）；M-33 静态护栏（`ContractPaymentRecord.spec.ts:209-225`）断言源文件不含 `const statusMap`/`'pending'` 等内联字面量。触发条件前提失效：单源已存在且有护栏，未来第 2 消费方直接 import statusMapping 即可，无需迁移，新建 `src/constants/contract.ts` 反会制造 DR-1 重复。
+- ~~**本批不动手**：仅登记待核查区，留待触发条件满足时按上条迁移。~~ 状态：✅ 已解决（批次4b C-16）——就地标注，不搬区不改编号（同 D-3 :1295 先例）。
 
 ### D-11. 【批次 3 登记 2026-11-09】contract/storage 全局资源读面行级权限取舍（待核查区，不动手）
 - **背景**：merge-audit-20261107 批次 3 M-06/M-41 会话，assetmanagement 域类属性 queryset 全部清零（13→0），contract/storage 读路径已统一委托 `StorageSelector.get_all_storages()` / `ContractSelector.get_all_contracts()` 单入口。
@@ -1426,17 +1440,15 @@
 > **登记日期**：2026-09-09 | **来源**：用户提供的 Bug 修复顺序清单（按复杂度分级）
 > **判定**：执行路线图，非独立 Bug 条目。各条目已在 A/B/C/D 区登记，此处仅标注执行顺序与前置条件。
 
-### 优先级一：低复杂度（单人单文件，≤30 分钟，无契约风险）— 建议合并为一个小 PR
+### 优先级一：低复杂度（单人单文件，≤30 分钟，无契约风险）— 两项均已闭环（2026-09-09），无需 PR
 
-- **D-3**：`vite.config.ts` L93-115 visualizer/compression 注释态配置块（死配置，误导维护者）
-  - 修复建议：直接删除 3 个注释块（git 历史可追溯），删后跑一次 `vite build`
-  - 前置条件：无
-  - 风险：无（零行为变更）
-- **B-13**：`UserBatchImport.vue:300` 第 9 处内联 ExcelJS 模板导出
-  - 修复建议：前置将 `userBatchImport.config.ts:260` 的 `排序: 100` 数值改字符串；然后换 `downloadExcelTemplate`、删 `import ExcelJS`
-  - 前置条件：数据规范化（排序字段 String()）
-  - 风险：低（与 A-17 同构，无功能缺陷）
-  - **两者都碰批导入域，互不冲突，合并为一个小 PR 一次清掉**
+- **D-3 ✅ 已修复（2026-09-09）**：`vite.config.ts` L93-115 visualizer/compression 注释态配置块（死配置，误导维护者）
+  - ~~修复建议：直接删除 3 个注释块（git 历史可追溯），删后跑一次 `vite build`~~ 已实施——删除整块注释态副本；注意在用 production 块仍引用 `rollup-plugin-visualizer`/`vite-plugin-compression` 导入，**导入必须保留**（曾误删后立即恢复，已复核）
+  - 状态：✅ 已修复（2026-09-09，变更日志 v2.9.6）——明细见 D 区主条目（:1295），主条目已自标已修复，本排期块翻牌即闭合
+- **B-13 ✅ 已修复（2026-09-09）**：`UserBatchImport.vue:300` 第 9 处内联 ExcelJS 模板导出
+  - ~~修复建议：前置将 `userBatchImport.config.ts:260` 的 `排序: 100` 数值改字符串；然后换 `downloadExcelTemplate`、删 `import ExcelJS`~~ 已实施——String() 前置已被类型拓宽取代：`templateExport.ts` `TemplateCellValue = string | number`，非字符串单元格（排序: 100）原样直通，无需数据规范化
+  - 状态：✅ 已修复（2026-09-09，变更日志 v2.9.6）——明细见 B 区主条目（:571），主条目已自标已修复，本排期块翻牌即闭合
+  - ~~**两者都碰批导入域，互不冲突，合并为一个小 PR 一次清掉**~~ 两项均已闭环（2026-09-09），无需 PR
 
 ### 优先级二：中复杂度（跨文件/需设计，需排期）
 
@@ -1474,7 +1486,7 @@
 
 ### 建议执行顺序
 
-> 1. **两个小活合并一个 PR**（D-3 + B-13，随时可做）
+> 1. ~~**两个小活合并一个 PR**（D-3 + B-13，随时可做）~~ 两项均已闭环（2026-09-09，D-3 见 D 区 :1295 / B-13 见 B 区 :571），无需 PR
 > 2. **面包屑 UI**（独立小特性，纯新增组件）
 > 3. **C-10 试点**（需专项排期，明/暗双主题回归）
 > 4. **四项待逐一拍板**（D-1 最急，因其证据链最弱，先 diff 再决策）
@@ -1503,6 +1515,7 @@
 > 故同表登记；但实现与 CI 归属不同（`ci.yml` 而非 `duplicate-guard.yml`），不可混为一谈。
 
 ## 变更记录
+- **v2.9.79 (2026-12-12)**：批次 4 补测与护栏批（G5~G8，BF-223 留尾收口，遗留需修复问题20261212.md 批次 4 批准执行）——**G5** 硬盘 PATCH 守卫 DR-1 去重：hard_disk_sn_service.py 抽 `_normalize_asset_ref`（getattr 形态归一）+ `_reject_foreign_asset`（等值即 return，否则抛 ASSET_MISMATCH，detail 调用方传入）双私有静态方法单源，三处接线（create 可见性归一 / _validate_asset_rebind 步骤 3+5 / _resolve_targets 归属校验），五步语义零变化（步骤 4 同资产早退保持在 _resolve_asset 解析前、ref is None 仍抛 ASSET_MISMATCH、batch_save 文案原样）；登记 **A-71** 关闭。**G6** test_hard_disk_sn_view_api.py 新增 `TestHardDiskSNPatchAPI` 9 用例（200 信封落库 / user 透传 spy / 403 / 404 / 跨部门写门禁 403 边界留痕 / 跨资产 400+ASSET_MISMATCH+DB 未变 / 清空资产序列化器层 400 / 可见目标改挂 ASSET_MISMATCH 边界留痕 / PUT 同路由）；分层契约实测锁定（序列化器管 null/格式、Service 管跨资产语义）；两条 RBAC 用例经实测订正为边界留痕（写门禁先于行级 404、system_admin 行级无限制 → PATCH 端点结构性不可构造行级 404/ASSET_NOT_FOUND）。**G7** 新建 test_asset_type_view_api.py `TestAssetTypeViewSetAPI` 33 用例覆盖 8 端点；护栏落实（batch-delete 造数按 type_code、G6_G7_EXEMPT 豁免不断言 operator、create 锁 201）；实测订正（parent_type_code 只读、fail_items 键 index + B-8 input_data 回写、type_name default=""）。**G8** 新建 scripts/cache_invariant.py FR-C1~C6 七规则 + src/api 缺失存在性门控，check_frontend_invariants.py main() 薄接线并入 BLOCKING；**不登记 check_ci_orchestration.py 锚点**（GUARD_REAL_REPO_ANCHORS 只装自测文件且强制 test_real_repo_default_root_green；cache_invariant.py 由 test_scripts_length_guard.py glob 自动受检 ≤500 逻辑行）；test_frontend_invariants.py 加 7 夹具（4 红自建完整 8 模块树 + 1 绿 + 门控跳过 + 真仓绿锚）；subResourceCache.spec.ts 增量 3 条薄壳→clearCacheByPattern 调用序列契约断言；登记 **A-72** 关闭。实测订正三处（C2b 窗口收窄箭头函数方法级 / C5 仅约束批删调用 / damaged 禁逐条正则排除 batch-delete URL 子串）；enableCache 重启用边界不纳入（[待确认] 留痕）。门禁（本地中间量 CT-7 权威以 CI 为准）：G5/G6 硬盘域 4 文件 56 passed、G7 新文件 33 passed + 三既有文件回归 58 passed、G8 scripts/tests 210 passed + check_frontend_invariants/check_ci_orchestration 双 [PASS] + subResourceCache.spec.ts 27 passed + 前端 type-check/lint:ci/format:check/test:coverage 全绿（coverage exit 0，3189 passed；primaryTokens/AssetForm 两条超时经单独复跑 36 passed 判定为全量并发环境性超时，与 G8 改动面无关）。零迁移、零 API schema 变更（CT-6 不适用）。
 - **v2.9.78 (2026-12-12)**：批次 2 后端补漏（D-5 账本翻牌 + G3/G4 员工删除域，BF-223 留痕实修，遗留需修复问题20261212.md 批次 2）——**D-5** 排期块 :1464 状态 ⏳→✅ 翻牌（闭合与 D 区 :1317 主条目矛盾；代码与纯路径用例 2026-09-10 已落地，本批仅账本订正零代码）。**G3** 员工 DELETE 端点 API 层测试补齐：`test_employee_view_api.py` 新增 `TestEmployeeDeleteApi`（5 用例：view→Service 接线锚 / 200 信封软删审计 / 403 门禁 / 404 / 批删 operator 透传），单删 operator 断言对齐 destroy 实际口径 `(auth_username, str(user)`（employee_view.py:270-271，不走 resolve_operator）。**G4** 批删审计 operator 不对称修复：`employee_view.py:341` `batch_delete_passes_operator` False→True（Mixin 解析并下传 `resolve_operator`）；`employee_service.py:438` `batch_delete_employee` 签名加 kw-only `operator_jobcode/operator_name`（复刻 department_service.py:589-594 同构形态，兼容既有位置参数调用方）；`:473` 审计 `log_delete` 补传 operator（对齐单删四参形态）；`batch_mixins.py:391` 注释删过期 `(employee = False)`。先红后绿：G4 批删用例红灯 3 次稳定（View 层审计 operator=None / Service 层 TypeError 签名未接 operator），G3 单删 4 用例绿-first（characterization）；补丁后 6 用例全绿。回归：既有批删 24 passed（test_department_delete + test_batch_delete_view_mixin）+ D-5/rbac 16 passed。范围外留痕：destroy `(auth_username, str(user))` 与批删 `resolve_operator` 在「Employee 绑定且工号≠auth_username」场景可能异值，本批按验收「对齐单删」只要求批删落 operator，不扩张改 destroy。
 - **v2.9.77 (2026-12-12)**：批次 1a B-38 子项收口（BF-227，遗留需修复问题20261212.md 批次 1a 冻结方案 v3 终版批准执行）——**B-38 子项**关闭：4 站点 / 7 处内联 `AUDIT_WRITE_FAILED.labels(...).inc()` 收敛 `core/audit_failure.record_audit_failure()` 单源（DR-1）：`audit.py::_safe_log`（capture=not strict，strict 上抛不双报，raise/return False 控制流保留）、`audit_service.py`（generic_audit_log）、`audit_adapter.py`×4（unregistered_adapter 创建/更新/审批/删除）、`services.py::_safe_call_audit`（unregistered_safe_call，context=operation + detail trace_id + WARNING）。helper 增四个 keyword-only 可选参数（message/level/capture=False/detail ""，", key=value" 约定，空串输出逐字节等价——存量 3 调用方零行为变化，capture 默认 False 防静默新增 Sentry）。**D-14** 翻牌（泄露面 BF-208 已收 + 子项本条收口，:1402 验证预期订正归零）。死导入清理四文件（audit.py 保留 exception_type 供 __exit__）。删除 `core/error_reporting.log_channel_failure`（迁移后零调用点死代码，同步删 import logging；模块 docstring 追迁移指针；EXC_MSG_ALLOWLIST 5 项不动）。护栏：test_log_hygiene 三处 patch 目标改 `core.audit_failure.capture_exception_safe` + `__exit__` 零泄露用例（redis 敏感串夹具）+ AST 防回潮护栏（Attribute 链匹配，排除单源本体，红绿双夹具）；先红实证临时删 .inc() → 8 条计数断言红 → 恢复全绿 41 passed。验证：`rg "AUDIT_WRITE_FAILED\.labels" 四源文件` 0 命中 / `rg "log_channel_failure" 后端` 仅存迁移指针文档行。§5.4 不触发沙盒期（DR-1 既有执行面收口 + 护栏覆盖面扩展，落地即 0 违规）。
 - **v2.9.76 (2026-12-12)**：阶段 6 收口（测试补齐 + 技术债，P6-1~P6-4 三批次 A→B→C）——**批次 A**：**R4** 删 `core/pagination.py` 死码（:10 陈旧注释行 + :52-57 `_full_path` 赋值块，全链无读者，get_next_link 走 get_full_path() 惰性，删除零行为变更；CT-4 新建 `core/tests/test_pagination.py` (a) 死码不回潮守卫 + (b) 行为保留断言，2 passed）；**R2** `test_recordcode_retry.py` 追加三条静态守卫（issubclass(RecycleAsset,BaseModel) ∧ save is BaseModel.save ∧ RECORDCODE_PREFIX=="RECYCLE"，零 fixture 覆盖 DR-1 继承路径，14 passed）；**R3** 登记 **D-16**（BaseModel.delete() update_fields 固定列表技术债，子类新增字段须同步扩展、不得追加 is_active）；**P6-1** 四条加固——NotificationList 静态锁（:page 正向在场，负断言不可用因 :page="currentPage" 是 v-model:page-size 子串 + 注释含 v-model:page）+ 同页关键词清空（stub el-input 复刻 EP 真实 clear 时序：先 update:modelValue '' 再 emit clear）+ GroupedAssetTable `?raw` 静态锁（:current-page 正向）+ 新建 `usePagedList.spec.ts`（changePage 保留筛选/同页守卫/search 省略参数清空旧词回第 1 页，捕获型 mock）；门禁：后端 16 passed + 分页集成回归 2 passed，前端 4 spec 39 passed。**批次 B**：**P6-3** `.section-title` 变体家族收敛——`common-forms.scss` 新增 `@mixin form-section-title`（B 家族 ×3：--text-primary/20px/bold/margin:20px 0 16px 0/padding-bottom:8px/下边框 2px）与 `@mixin batch-preview-section-title`（C 家族 ×9：16px/600/margin-bottom:12px/同下边框）；12 文件保留 `.section-title {}` 包装器仅替换内部六声明为 @include（B 3 VUE + C 4 SCSS + 5 VUE）；8 文件补 `@use '@/assets/styles/common-forms.scss' as *;`（UserBatchImport.scss 已有）；扩 `batch4DryInvariants.spec.ts` B1-B4 不变量（两 mixin 各恰 1/12 文件 @include 在场/本地块 token 归零：B 用 margin: 20px 0 16px 0、C 用 margin-bottom:12px 邻接 padding-bottom:8px——font-size:20px/16px 不可作 token 因 .el-icon 等干扰项）+ F5/F6 红态夹具；门禁：build/type-check/lint/format 全绿 + vitest 21 passed + 目视验收移交。**账本订正**：D-9 实测订正（C 家族 ×6→×9、class="section-title" 30→38 文件、@include form-container 3→5、font-size:18px=0、@mixin section-title 定义仅 dashboard；B/C 已收敛标注，D/E 待核查不阻断）。**批次 C（§5.2 签批）**：**R5** 错误码归位——`core/mixins.py` 新增 `from django.db import IntegrityError` + `_handle_service_error` 统一出口（恒 500）；五方法 except 统一形态：PermissionError/IntegrityError 裸 raise 至全局 handler（403/400，不再本地吞为 500，修复前端无意义重试），其余兜底 _handle_service_error；update 新增 except Http404→404 本地分支（get_object 资源不存在，置于通用 except 前）；create 维持现状不新增 Http404（创建路径无资源不存在语义）；响应根结构与 code 含义不变、不重导 schema。`test_exception_handler.py` +1（IntegrityError 唯一约束→400「数据已存在,请勿重复提交」）；新建 `test_response_wrapper_mixin.py`（层 1：五方法×PermissionError/IntegrityError 裸 raise 且 capture 不调用、×RuntimeError→500+逐方法 resp_msg+capture 恰一次+log_msg 关键字；_handle_service_error 恒 500；update Http404 本地 404；层 2a/2b：DefaultRouter+APIClient 端到端 403/400/404 全等响应）。夹具教训：initialize_request 依赖 action_map 仅 as_view 注入 → 直接 new 的探针回退 Request(raw, parsers=[JSONParser()]) 构造；空 queryset 的 get_object 抛 Http404 走本地 404 分支 → 探针返回哑对象使 perform_* 为第一失败点；裸 Serializer 的 create 触发 ModelMixin model 断言 → 哑对象序列化器（is_valid 恒真+data 空）。门禁：ruff/mypy --strict 全绿 + 联合回归 50 passed。零迁移、API 契约不变。

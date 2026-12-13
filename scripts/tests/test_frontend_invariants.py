@@ -257,3 +257,197 @@ def test_real_repo_vmodel_slotprops_hits_match_13_files(tmp_path):
     hits = fr.scan_vmodel_slotprops(tmp_path / "vue-assetmanagement" / "src")
     assert len(hits) == 13
     assert all(h.startswith("components/componentsdetails/") for h in hits)
+
+
+# ---------------------------------------------------------------------------
+# [批次4/G8] FR-C：子资源缓存失效静态护栏（cache_invariant.py 红绿夹具）
+# 每个红夹具自建完整 8 模块目录树（防「缺文件」落入存在性门控跳过路径证红失败）
+# ---------------------------------------------------------------------------
+
+from cache_invariant import (
+    BUSINESS_MODULES,
+    SUBRESOURCE_MODULES,
+    WIDE_INVALIDATE_MODULE,
+    check_api_cache_invariants,
+)
+
+# 干净内核镜像（私有 invalidateByRoot + 三薄壳 + 时序内核；无导出形态）
+_CLEAN_KERNEL = """import { clearCacheByPattern, unwrapResponse } from '@/api/index'
+
+function invalidateByRoot(root: string, codes?: readonly string[] | null): void {
+  const normalized = root.startsWith('/') ? root : `/${root}`
+  if (codes === null || codes === undefined) {
+    clearCacheByPattern(normalized)
+    return
+  }
+  const valid = codes.filter((code) => code !== '')
+  if (valid.length === 0) {
+    clearCacheByPattern(`${normalized}?`)
+    return
+  }
+  for (const code of valid) {
+    clearCacheByPattern(`${normalized}${code}/`)
+  }
+  clearCacheByPattern(`${normalized}?`)
+}
+
+export function invalidateAssetCache(assetRecordcode?: string | null): void {
+  invalidateByRoot('/assets/assets/', assetRecordcode ? [assetRecordcode] : null)
+}
+
+export function invalidateSubResourceCache(collectionRoot: string, codes?: readonly string[] | null): void {
+  invalidateByRoot(collectionRoot, codes)
+}
+
+export async function writeThenInvalidate<T>(write: Promise<unknown>, invalidate: (data: T) => void): Promise<T> {
+  const data = (await unwrapResponse(write)) as T
+  invalidate(data)
+  return data
+}
+"""
+
+# 每模块 (根串, 资产侧配对次数) —— 与 cache_invariant.SUBRESOURCE_MODULES 同源
+_FIXTURE_ROOTS = {name: root for name, (root, _) in SUBRESOURCE_MODULES.items()}
+
+
+def _clean_subresource_source(name: str) -> str:
+    """构造单模块干净源码：单删精确 [rc] + 批删带 codes（damaged 批删宽失效）"""
+    root = _FIXTURE_ROOTS[name]
+    needs_pair = SUBRESOURCE_MODULES[name][1]
+    # 资产侧配对失效：recycle/out/damaged 各 ≥2 次（create 宽 + 批删宽）
+    if needs_pair:
+        asset_lines = "        invalidateAssetCache()\n        invalidateAssetCache()\n"
+    else:
+        asset_lines = ""
+    if name == WIDE_INVALIDATE_MODULE:
+        # damaged 批删：宽失效无第二参（ids 为资产 recordcode 非同源）
+        batch_call = f"        invalidateSubResourceCache('{root}')\n"
+    else:
+        # 其余 6 模块批删：带 codes 实参（success_ids 优先、回退入参）
+        batch_call = f"        invalidateSubResourceCache('{root}', codes)\n"
+    return (
+        "import { invalidateAssetCache, invalidateSubResourceCache, writeThenInvalidate } from './assetCache'\n"
+        "\n"
+        "export const fixtureAPI = {\n"
+        "  deleteItem: (code: string): Promise<void> =>\n"
+        "    writeThenInvalidate(request.delete<void>(`x`), () => {\n"
+        f"{asset_lines}"
+        f"        invalidateSubResourceCache('{root}', [code])\n"
+        "      }),\n"
+        "\n"
+        "  batchDelete: (codes: string[]): Promise<BatchDeleteResult> =>\n"
+        "    writeThenInvalidate(request.post<BatchDeleteResult>(`y`, { ids: codes }), (result) => {\n"
+        f"{asset_lines}"
+        f"{batch_call}"
+        "      }),\n"
+        "}\n"
+    )
+
+
+def _build_clean_api_tree(tmp_path) -> None:
+    """构造完整 8 模块目录树：assetCache.ts 内核 + 7 子资源模块 + asset.ts"""
+    api_dir = tmp_path / "vue-assetmanagement" / "src" / "api"
+    api_dir.mkdir(parents=True, exist_ok=True)
+    (api_dir / "assetCache.ts").write_text(_CLEAN_KERNEL, encoding="utf-8")
+    for name in SUBRESOURCE_MODULES:
+        (api_dir / name).write_text(_clean_subresource_source(name), encoding="utf-8")
+    # asset.ts：仅含合法 timeline 读路径（unwrapResponse 赋值但同方法体无 invalidate）
+    (api_dir / "asset.ts").write_text(
+        """import { unwrapResponse, request } from './index'
+
+export const assetAPI = {
+  getAssetTimeline: async (asset_code: string): Promise<AssetTimelineItem[]> => {
+    const items = await unwrapResponse(
+      request.get<RawTimelineItem[]>(`/assets/assets/${asset_code}/timeline/`),
+    )
+    return items
+  },
+}
+""",
+        encoding="utf-8",
+    )
+
+
+def _frc_run(tmp_path) -> tuple[list[str], list[str], int]:
+    return check_api_cache_invariants(tmp_path)
+
+
+def test_frc_clean_tree_is_green(tmp_path):
+    """绿：完整 8 模块干净镜像 → blocking 为空（真仓绿锚的夹具级等价）"""
+    _build_clean_api_tree(tmp_path)
+    blocking, warnings, scanned = _frc_run(tmp_path)
+    assert blocking == []
+    assert scanned == 7
+
+
+def test_frc_exported_kernel_is_red(tmp_path, capsys):
+    """红①：export function invalidateByRoot → FR-C1 BLOCKING"""
+    _build_clean_api_tree(tmp_path)
+    kernel = tmp_path / "vue-assetmanagement" / "src" / "api" / "assetCache.ts"
+    kernel.write_text(_CLEAN_KERNEL.replace("function invalidateByRoot", "export function invalidateByRoot"), encoding="utf-8")
+    blocking, _warnings, _scanned = _frc_run(tmp_path)
+    assert any("FR-C1" in item and "导出" in item for item in blocking)
+
+
+def test_frc_missing_subresource_batch_is_red(tmp_path, capsys):
+    """红②：抽掉某子资源模块的批删接入（仅剩单删 1 次）→ FR-C3 BLOCKING"""
+    _build_clean_api_tree(tmp_path)
+    target = tmp_path / "vue-assetmanagement" / "src" / "api" / "lostAsset.ts"
+    target.write_text(_clean_subresource_source("lostAsset.ts").split("batchDelete")[0] + "}\n", encoding="utf-8")
+    blocking, _warnings, _scanned = _frc_run(tmp_path)
+    assert any("FR-C3" in item and "lostAsset.ts" in item for item in blocking)
+
+
+def test_frc_damaged_batch_with_codes_is_red(tmp_path, capsys):
+    """红③：damaged 批删传第二参数（逐条精确）→ FR-C5 BLOCKING"""
+    _build_clean_api_tree(tmp_path)
+    target = tmp_path / "vue-assetmanagement" / "src" / "api" / "damagedAsset.ts"
+    src = target.read_text(encoding="utf-8")
+    # 把 damaged 批删的宽失效调用改为带 codes（制造第二次带参调用）
+    broken = src.replace(
+        "invalidateSubResourceCache('/assets/damaged-assets/')",
+        "invalidateSubResourceCache('/assets/damaged-assets/', codes)",
+    )
+    assert broken != src, "夹具构造失败：damaged 宽失效调用未找到"
+    target.write_text(broken, encoding="utf-8")
+    blocking, _warnings, _scanned = _frc_run(tmp_path)
+    assert any("FR-C5" in item and "damaged" in item for item in blocking)
+
+
+def test_frc_a55_fire_and_forget_is_red(tmp_path, capsys):
+    """红④：A-55 形态（const X = await unwrapResponse( 且同方法体含 invalidate…）→ FR-C2b BLOCKING
+
+    注入到 asset.ts（BUSINESS_MODULES 成员；新增 rogue 文件不在扫描面会被门控跳过）。
+    """
+    _build_clean_api_tree(tmp_path)
+    target = tmp_path / "vue-assetmanagement" / "src" / "api" / "asset.ts"
+    target.write_text(
+        """import { unwrapResponse, request, invalidateAssetCache } from './index'
+
+export const assetAPI = {
+  saveItem: async (data: unknown): Promise<void> => {
+    const res = await unwrapResponse(request.post('/assets/assets/', data))
+    invalidateAssetCache()
+  },
+}
+""",
+        encoding="utf-8",
+    )
+    blocking, _warnings, _scanned = _frc_run(tmp_path)
+    assert any("FR-C2b" in item and "asset.ts" in item for item in blocking)
+
+
+def test_frc_missing_api_dir_is_warn_skip(tmp_path):
+    """门控：src/api/ 不存在 → WARNINGS 跳过、blocking 为空（既有 _run 夹具兼容）"""
+    blocking, warnings, scanned = _frc_run(tmp_path)
+    assert blocking == []
+    assert scanned == 0
+    assert any("FR-C 跳过" in item for item in warnings)
+
+
+def test_real_repo_frc_green(capsys):
+    """真仓绿锚：默认根 FR-C 全量 → blocking 为空（防规则回潮误伤真仓）"""
+    root = Path(__file__).resolve().parent.parent.parent
+    blocking, _warnings, scanned = check_api_cache_invariants(root)
+    assert blocking == []
+    assert scanned == 7

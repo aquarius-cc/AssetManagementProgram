@@ -50,6 +50,11 @@ from pathlib import Path
 
 from line_metrics import read_text  # M-17 收窄（B-31）：解码序单源（utf-8-sig 打头）
 
+try:
+    from cache_invariant import check_api_cache_invariants  # [批次4/G8] FR-C 子资源缓存护栏
+except ImportError:  # 独立运行/路径未注入时降级跳过（不阻断 FR-5/6/8/M 主断言）
+    check_api_cache_invariants = None  # type: ignore[assignment]
+
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 ROOT = DEFAULT_ROOT
 SCOPE_DIR = ROOT / "vue-assetmanagement" / "src" / "composables"
@@ -361,6 +366,13 @@ def main(argv=None):
     for relpath in sorted(vmodel_slotprops_hits):
         BLOCKING.append(f"slotProps 伪双向绑定(改单向 :bind, BF-225/P4-9): {relpath}")
 
+    # [批次4/G8] FR-C：子资源缓存失效静态护栏（薄接线，规则在 cache_invariant.py）
+    fr_c_scanned = 0
+    if check_api_cache_invariants is not None:
+        fr_c_blocking, fr_c_warnings, fr_c_scanned = check_api_cache_invariants(ROOT)
+        BLOCKING.extend(fr_c_blocking)
+        WARNINGS.extend(fr_c_warnings)
+
     if BLOCKING:
         print("[FAIL] 前端规模护栏失败:")
         for item in BLOCKING:
@@ -375,7 +387,8 @@ def main(argv=None):
         f"[PASS] 前端规模护栏通过(FR-6 composables {len(scanned)} 文件 / {len(over_limit)} 超限已登记; "
         f"FR-8 stores {len(scanned_stores)} 文件 / {len(over_limit_stores)} 超限; "
         f"FR-5 .vue {len(scanned_vue)} 文件 / {len(over_limit_vue)} 超限已登记; "
-        f"FR-M slotProps {len(vmodel_slotprops_hits)} 命中)"
+        f"FR-M slotProps {len(vmodel_slotprops_hits)} 命中; "
+        f"FR-C 缓存护栏 {fr_c_scanned}/7 子资源模块)"
     )
     if WARNINGS:
         print("[WARN]")
