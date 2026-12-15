@@ -11247,7 +11247,7 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 ### 五、遗留与关联事项
 - **security-scan.yml 两处改动先后约束**（M-11 批次遵守）：M-18（本批，security-summary step 改外部脚本）必须先于 M-11（yaml 覆盖率断言）落地——同文件两处改动，次序颠倒则证红矩阵无法干净归因。
 - **新 M 项：根仓 scripts/ 无 CI 静态覆盖**（ruff/BR-4/BR-6 均不覆盖根仓 scripts/，CI 全部 ruff 步 working-directory 在后端子仓）：本批以护栏自测轻量断言临时兜底（P-2：scripts/*.py 顶层逐文件逻辑行 ≤500 + 解码/解析失败显式判红，计数走 line_metrics 单源），后续批次另立独立 M 项，**不得默认 BR-6 兜底**。
-- **缺陷族 #4 留尾面**（B-31 实例 ④）：BR-4 `:58/:62`、BR-6 `:82-83/:86-88` 空文本/SyntaxError 跳过（不可解码面），另批处置。
+- **缺陷族 #4 留尾面**（B-31 实例 ④）：BR-4 `:58/:62`、BR-6 `:82-83/:86-88` 空文本/SyntaxError 跳过（不可解码面），另批处置。（已收口：2026-11-18 MA-26 / BF-198，commit `0398228`——三护栏统一 G-0 fail-closed；另见 complete-patterns.md v2.9.83）
 - **M-17 计数口径/台账分区收编**：本批不含（仅 read_text 单源），另批处置。
 - **M-11 本体**：不并入本批，仅登记先后约束。
 - **O-2 推测备案**：若未来启用 required checks 且引用旧 guard job 名，删 workflow 会使 required check 悬空（当前未启用分支保护，仅记历史快照）。
