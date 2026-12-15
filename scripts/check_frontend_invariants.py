@@ -30,13 +30,32 @@ logical_line_count 对齐：BR-4 为物理跨度行数 - 空行 - '#' 注释行�
        无台账豁免）。匹配前剥离 HTML 注释块（<!-- ... -->）防注释内样例误伤；
        正则仅认 slotProps. 成员访问，`v-model:search="other.search"` 不命中。
 
+  FR-N (R1 三态化语义护栏，BF-225 边界① / 批次 6-1 收口)：把 auth.ts 注释
+       「认证链无 AbortSignal → canceled 分支不可达」从注释升级为可执行护栏
+       （BF-228 关闭依据固化，零行为变化）。两条子规则：
+       规则 1（源码锁，fail-closed）：stores/auth.ts 的 handleAuthFailure 函数体
+       （strip_comments 同源括号深度配平提取，非 AST/非朴素计数）必须含
+       classifyAuthFailure 且不含 isTransientError；锚点缺失 → BLOCKING（函数被
+       改名/删除不得静默假绿）。函数体外 isTransientError 合法调用（auth.ts
+       :227/:355 等）不受影响。
+       规则 2（AbortSignal 禁令）：四具名文件（stores/auth.ts、router/guards.ts、
+       utils/tokenRefresh.ts、api/request.ts）剥离注释后禁
+       AbortController|AbortSignal|ERR_CANCELED——取消判定单一实现集中于
+       utils/requestErrors（DR-1）。**不做目录扫描**（requestErrors.ts:22 与
+       requestErrors.spec.ts 合法持有 ERR_CANCELED，目录扫描必双重误红）。
+       缺文件语义（2×2 矩阵，FR-C 缺目录先例同构）：文件缺失 → WARN 跳过
+       （fail-open，保既有 tmp_path 夹具）；文件存在但锚点缺失 → 规则 1
+       BLOCKING（fail-closed）；文件存在且代码区命中 → 规则 2 BLOCKING。
+       已知边界：字符串字面量含 AbortSignal 亦命中即红——四文件出现该字面量
+       本身即违反 DR-1 单源，判红为正确行为（不加字符串剥离）。
+
 逻辑行口径（FR-6 条文，FR-8/FR-5 script 段沿用）：逻辑行 = 物理行 - 空行 - 整行注释；
 行注释 '//' 与块注释 '/* */' 起止行剔除；行内/行尾注释计入代码行；
 字符串/模板串内的 '//' 与 '/*' 不视为注释。
 
 退出码：
   0 = 全部通过
-  1 = 护栏失败（任一断言命中）
+  1 = 护栏失败（任一断言命中）；--print 在 BLOCKING 非空时同样返回 1（fail-closed，LT-3 查数口径）
 
 用法：
   python scripts/check_frontend_invariants.py            # 正常检查
@@ -209,48 +228,241 @@ def iter_stores(scope_dir: Path):
             yield path
 
 
-def logical_line_count(source: str) -> int:
-    """FR-6 逻辑行口径：物理行 - 空行 - 整行注释。行内/行尾注释计入代码行。"""
-    count = 0
-    in_block = False
-    in_str = None
-    for line in source.splitlines():
-        has_code = False
-        i = 0
-        while i < len(line):
-            c = line[i]
-            if in_str is not None:
-                if c == "\\":
-                    i += 2
-                    continue
-                if c == in_str:
-                    in_str = None
-                i += 1
-                continue
-            if in_block:
-                if c == "*" and i + 1 < len(line) and line[i + 1] == "/":
-                    in_block = False
-                    i += 2
-                    continue
-                i += 1
-                continue
-            if c in ('"', "'", "`"):
-                in_str = c
-                i += 1
-                continue
-            if c == "/" and i + 1 < len(line) and line[i + 1] == "/":
-                i = len(line)
-                continue
-            if c == "/" and i + 1 < len(line) and line[i + 1] == "*":
-                in_block = True
-                i += 2
-                continue
-            if not c.isspace():
-                has_code = True
+def _scan_in_str(line: str, i: int, state: dict) -> tuple[list[str], int]:
+    """_scan_ts_line 延续态：字符串/模板串内字符（原样保留，转义跳两字符）。"""
+    out: list[str] = []
+    c = line[i]
+    out.append(c)
+    if c == "\\":
+        if i + 1 < len(line):
+            out.append(line[i + 1])
+        return out, i + 2
+    if c == state["in_str"]:
+        state["in_str"] = None
+    return out, i + 1
+
+
+def _scan_in_block(line: str, i: int, state: dict) -> tuple[list[str], int]:
+    """_scan_ts_line 延续态：块注释内字符（等长空格占位，'*/' 收尾）。"""
+    out: list[str] = [" "]
+    c = line[i]
+    if c == "*" and i + 1 < len(line) and line[i + 1] == "/":
+        state["in_block"] = False
+        out.append(" ")
+        return out, i + 2
+    return out, i + 1
+
+
+def _scan_ts_line(line: str, state: dict) -> tuple[str, bool, int]:
+    """_scan_ts 字符级子循环：扫描单行，返回 (视图行, has_code, 行首深度)。
+
+    state 携带跨行状态（in_block/in_str/depth），由 _scan_ts 初始化并逐行传递。
+    口径：注释区等长空格占位；字符串内容原样保留；模板串不解析 ${...}；
+    braces 仅计代码区花括号（字符串/注释段内跳过）。
+    """
+    out: list[str] = []
+    has_code = False
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if state["in_str"] is not None:
+            seg, i = _scan_in_str(line, i, state)
+            out.extend(seg)
+            continue
+        if state["in_block"]:
+            seg, i = _scan_in_block(line, i, state)
+            out.extend(seg)
+            continue
+        if c in ('"', "'", "`"):
+            state["in_str"] = c
+            out.append(c)
             i += 1
+            continue
+        if c == "/" and i + 1 < len(line) and line[i + 1] == "/":
+            out.extend(" " * (len(line) - i))  # 行尾注释等长空格占位
+            i = len(line)
+            continue
+        if c == "/" and i + 1 < len(line) and line[i + 1] == "*":
+            state["in_block"] = True
+            out.append("  ")
+            i += 2
+            continue
+        if c == "{":
+            state["depth"] += 1
+        elif c == "}":
+            state["depth"] -= 1
+        out.append(c)
+        if not c.isspace():
+            has_code = True
+        i += 1
+    return "".join(out), has_code, state["depth"]
+
+
+def _scan_ts(source: str):
+    """TS 源字符级扫描单源（DR-1）：字符串/模板串/块注释/行注释状态机。
+
+    产出行级结构（view/code_lines/braces/has_code_lines）供两个消费者共享：
+    strip_comments（FR-6 计数 + FR-N 视图）与 brace_depths（FR-N 规则 1 配平）。
+    同一状态机、单次遍历，杜绝双份注释剥离逻辑漂移。字符级口径见 _scan_ts_line。
+    """
+    view_lines: list[str] = []
+    code_lines: list[str] = []
+    braces: list[int] = []
+    has_code_lines: list[bool] = []
+    state = {"in_block": False, "in_str": None, "depth": 0}
+    for line in source.splitlines():
+        view_line, has_code, depth_start = _scan_ts_line(line, state)
+        view_lines.append(view_line)
         if has_code:
-            count += 1
-    return count
+            code_lines.append(line)
+        has_code_lines.append(has_code)
+        braces.append(depth_start)
+    return view_lines, code_lines, braces, has_code_lines
+
+
+def strip_comments(source: str) -> tuple[str, list[str]]:
+    """FR-N 单源视图：注释区等长空格占位（索引稳定），字符串内容原样保留。
+
+    返回 (view, code_lines)：
+      view       — 剥离注释后的完整源码（保留全部行结构与索引，供 FR-N 规则 2
+                  正则与规则 1 锚点定位；**非括号-safe 朴素计数视图**——字符串内
+                  花括号仍保留，规则 1 须用 brace_depths 而非对 view 朴素计数）。
+      code_lines — 仅 has_code 为真的代码行列表（FR-6 逻辑行口径；计数必须取本项，
+                  误取 view 的 len() 即总行数，打穿 FR-5/6/8 阈值语义）。
+    """
+    view_lines, code_lines, _, _ = _scan_ts(source)
+    return "\n".join(view_lines), code_lines
+
+
+def brace_depths(source: str) -> list[int]:
+    """FR-N 规则 1 配平数据源：每行行首代码区花括号深度（与 strip_comments 同源）。"""
+    return _scan_ts(source)[2]
+
+
+def logical_line_count(source: str) -> int:
+    """FR-6 逻辑行口径：物理行 - 空行 - 整行注释。行内/行尾注释计入代码行。
+
+    薄包装：计数与 strip_comments 的 code_lines 由同一段状态机产出（DR-1 单源）。
+    """
+    return len(strip_comments(source)[1])
+
+
+# [BF-225 边界① / 批次 6-1 收口] FR-N：R1 三态化语义护栏（BF-228 关闭依据固化）。
+# auth.ts:87-88「认证链无 AbortSignal → canceled 分支不可达」从注释升级为可执行
+# 护栏。零行为变化：三守卫点（guards.ts:176/201/260）/isTransientError 布尔面/
+# 四消费点（auth.ts:227/355、api/request.ts:192、tokenRefresh.ts:127/156）全不动。
+
+FRN_AUTH_REL = "vue-assetmanagement/src/stores/auth.ts"
+FRN_GUARDS_REL = "vue-assetmanagement/src/router/guards.ts"
+FRN_TOKENREFRESH_REL = "vue-assetmanagement/src/utils/tokenRefresh.ts"
+FRN_REQUEST_REL = "vue-assetmanagement/src/api/request.ts"
+FRN_BANDED_FILES = (FRN_AUTH_REL, FRN_GUARDS_REL, FRN_TOKENREFRESH_REL, FRN_REQUEST_REL)
+# 规则 2 禁令字面量。语义：取消判定单一实现集中于 utils/requestErrors（DR-1），
+# 四文件禁字面量。不做目录扫描——requestErrors.ts:22 与 requestErrors.spec.ts
+# 合法持有 ERR_CANCELED（分类测试构造取消错误必需），目录扫描必双重误红。
+# 已知边界：字符串字面量含 AbortSignal 亦命中即红——四文件出现该字面量本身即
+# 违反 DR-1 单源，判红为正确行为（不加字符串剥离，strip_comments 不引新分支）。
+FRN_BAN_RE = re.compile(r"AbortController|AbortSignal|ERR_CANCELED")
+FRN_HANDLE_ANCHOR = "function handleAuthFailure("
+
+
+def _frn_slice_view_and_braces(view: str, braces: list[int]):
+    """规则 1 前置：从视图定位 handleAuthFailure 锚点，返回 (函数体起始索引, 行首深度)。
+
+    锚点缺失返回 None（调用方 BLOCKING，fail-closed——函数被改名/删除时源码锁
+    不得静默失效假绿）。视图与 source 索引稳定一致（等长空格占位），锚点/切片
+    与 braces 同坐标系。
+    """
+    idx = view.find(FRN_HANDLE_ANCHOR)
+    if idx < 0:
+        return None
+    return idx, braces[view.count("\n", 0, idx)]
+
+
+def _frn_ban_scan(root: Path, rel: str, blocking: list[str], warnings: list[str]) -> None:
+    """规则 2：单文件 AbortSignal 禁令扫描（缺失→WARN，代码区命中→BLOCKING）。
+
+    注释已剥离，JSDoc 内 AbortSignal 不误判（auth.ts:87 真实形态）。
+    """
+    path = root / rel
+    if not path.exists():
+        warnings.append(f"{rel}: FR-N 文件缺失（跳过，fail-open）")
+        return
+    source = read_text(path)
+    if not source:
+        return  # G-0 语义：空文件/不可解码已由 scan 侧处理，此处不重复
+    view, _ = strip_comments(source)
+    for m in FRN_BAN_RE.finditer(view):
+        line_no = view.count("\n", 0, m.start()) + 1
+        blocking.append(
+            f"{rel}:{line_no}: AbortSignal 禁令命中（取消判定单源 requestErrors，"
+            f"DR-1；BF-225 边界①：认证链禁接取消信号）"
+        )
+
+
+def _frn_source_lock(root: Path, blocking: list[str]) -> None:
+    """规则 1：auth.ts 源码锁（函数体切片用 brace_depths 同源配平）。
+
+    锚点缺失 → BLOCKING（fail-closed，防改名/删除静默假绿）；函数体须含
+    classifyAuthFailure 且不含 isTransientError。文件缺失由规则 2 侧 WARN 覆盖。
+    """
+    auth_path = root / FRN_AUTH_REL
+    if not auth_path.exists():
+        return
+    source = read_text(auth_path)
+    if not source:
+        return
+    view, _ = strip_comments(source)
+    located = _frn_slice_view_and_braces(view, brace_depths(source))
+    if located is None:
+        blocking.append(
+            f"{FRN_AUTH_REL}: handleAuthFailure 锚点缺失（源码锁 fail-closed，"
+            f"函数被改名/删除即静默失效，须同步升级本护栏）"
+        )
+        return
+    start, depth0 = located
+    # 括号深度配平提取函数体（字符串/注释段内花括号已在 tokenizer 跳过）
+    depth = depth0
+    end = None
+    for i in range(start, len(view)):
+        c = view[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == depth0:
+                end = i + 1
+                break
+    if end is None:
+        blocking.append(f"{FRN_AUTH_REL}: handleAuthFailure 函数体括号不配平")
+        return
+    body = view[start:end]
+    if "classifyAuthFailure" not in body:
+        blocking.append(
+            f"{FRN_AUTH_REL}: handleAuthFailure 判定入口漂移"
+            f"（缺 classifyAuthFailure，BF-228/6-1 三态化回潮）"
+        )
+    if "isTransientError" in body:
+        blocking.append(
+            f"{FRN_AUTH_REL}: handleAuthFailure 判定入口漂移"
+            f"（含 isTransientError，须以 classifyAuthFailure 为唯一入口）"
+        )
+
+
+def check_frn(root: Path):
+    """FR-N：R1 三态化语义护栏（规则 1 源码锁 + 规则 2 AbortSignal 禁令）。
+
+    缺文件语义（2×2 矩阵，FR-C 缺目录先例同构）：
+      文件缺失            → 规则 1/2 均跳过，WARN（fail-open，保既有 tmp_path 夹具）
+      文件存在、锚点缺失  → 规则 1 BLOCKING（fail-closed，防改名/删除静默假绿）
+      文件存在、代码区命中 → 规则 2 BLOCKING
+    """
+    blocking: list[str] = []
+    warnings: list[str] = []
+    for rel in FRN_BANDED_FILES:
+        _frn_ban_scan(root, rel, blocking, warnings)
+    _frn_source_lock(root, blocking)
+    return blocking, warnings
 
 
 def scan(scope_dir: Path, target_iter, counter=None):
@@ -320,6 +532,11 @@ def main(argv=None):
     scanned_vue = scan(VUE_SCOPE_DIR, iter_vue_files, counter=vue_logic_line_count)
 
     if args.print:
+        if BLOCKING:
+            print("[FAIL] 扫描存在 fail-closed 阻断项（--print 输出不完整）:")
+            for item in BLOCKING:
+                print(f"  - {item}")
+            return 1
         print("[composables] (FR-6, 红线 200)")
         for relpath, count in sorted(scanned.items(), key=lambda kv: (-kv[1], kv[0])):
             mark = "OVER" if count > MAX_LINES else "ok  "
@@ -373,6 +590,11 @@ def main(argv=None):
         BLOCKING.extend(fr_c_blocking)
         WARNINGS.extend(fr_c_warnings)
 
+    # [BF-225 边界① / 批次 6-1 收口] FR-N：R1 三态化语义护栏（规则在下方 check_frn）
+    frn_blocking, frn_warnings = check_frn(ROOT)
+    BLOCKING.extend(frn_blocking)
+    WARNINGS.extend(frn_warnings)
+
     if BLOCKING:
         print("[FAIL] 前端规模护栏失败:")
         for item in BLOCKING:
@@ -388,7 +610,8 @@ def main(argv=None):
         f"FR-8 stores {len(scanned_stores)} 文件 / {len(over_limit_stores)} 超限; "
         f"FR-5 .vue {len(scanned_vue)} 文件 / {len(over_limit_vue)} 超限已登记; "
         f"FR-M slotProps {len(vmodel_slotprops_hits)} 命中; "
-        f"FR-C 缓存护栏 {fr_c_scanned}/7 子资源模块)"
+        f"FR-C 缓存护栏 {fr_c_scanned}/7 子资源模块; "
+        f"FR-N 语义护栏 {len(FRN_BANDED_FILES) + 1} 文件 / {len(frn_blocking)} 命中)"
     )
     if WARNINGS:
         print("[WARN]")

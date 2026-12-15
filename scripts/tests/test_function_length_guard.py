@@ -108,6 +108,29 @@ def test_func_docstring_not_counted_green(tmp_path, capsys):
     assert "[PASS]" in capsys.readouterr().out
 
 
+def test_print_with_blocking_file_is_red(tmp_path, capsys):
+    """【G4】--print 在 BLOCKING 非空时判红（fail-closed，LT-3 查数口径：缺行即失真）"""
+    target = tmp_path / "asset_management_backend" / "apps" / MOD
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"\xff\xff\xff")  # utf-8-sig/utf-8/gbk 全部解码失败
+    ledger = write(tmp_path / "Rules_Fiels" / "BR4_function_length_ledger.md", BR4_LEDGER_HEADER)
+    rc = br4.main(["--root", str(tmp_path), "--ledger", str(ledger), "--print"])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "[FAIL] 扫描存在 fail-closed 阻断项" in out and MOD in out
+
+
+def test_print_clean_tree_is_green(tmp_path, capsys):
+    """【G4 绿锚】可解码文件下 --print 仍返回 0（早退不误伤正常路径）"""
+    source = "def tiny():\n    return 1\n"  # 1 逻辑行，达标
+    write(tmp_path / "asset_management_backend" / "apps" / MOD, source)
+    ledger = write(tmp_path / "Rules_Fiels" / "BR4_function_length_ledger.md", BR4_LEDGER_HEADER)
+    rc = br4.main(["--root", str(tmp_path), "--ledger", str(ledger), "--print"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "[FAIL]" not in out and MOD in out
+
+
 def test_real_repo_default_root_green(capsys):
     rc = br4.main([])
     assert rc == 0

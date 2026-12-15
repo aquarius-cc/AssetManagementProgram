@@ -14,7 +14,7 @@
 
 退出码：
   0 = 全部通过
-  1 = 护栏失败（任一断言命中）
+  1 = 护栏失败（任一断言命中）；--print 在 BLOCKING 非空时同样返回 1（fail-closed，LT-3 查数口径）
 
 用法：
   python scripts/check_function_length_guard.py            # 正常检查
@@ -118,6 +118,11 @@ def main(argv=None) -> int:
     scanned = scan(BACKEND / "apps")
 
     if args.print:
+        if BLOCKING:
+            print("[FAIL] 扫描存在 fail-closed 阻断项（--print 输出不完整）:")
+            for item in BLOCKING:
+                print(f"  - {item}")
+            return 1
         rows = []
         for relpath in sorted(scanned):
             for name, lineno, count in scanned[relpath]:

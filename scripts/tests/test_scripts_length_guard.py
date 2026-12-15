@@ -4,8 +4,9 @@
 BR-4/BR-6 扫描域均在 backend/——gate_recheck.py / security_summary.py 等新脚本
 将处于「规模零护栏」。本批以轻量断言兜底：
   1. 顶层 scripts/*.py 逐文件逻辑行 ≤500（计数走 line_metrics 单源，LT-1）；
-  2. 解码/解析失败 → 显式红（护栏向失败——不得复制 BR-6 的 WARN+skip 形态
-     check_file_length_guard.py:86-88，那正是 B-31 缺陷族本批要关闭的反模式）。
+  2. 解码/解析失败 → 显式红（护栏向失败）。两护栏现为 G-0 fail-closed
+     （非空不可解码/SyntaxError → 显式红，MA-26/BF-198 commit 0398228 已收编），
+     本断言沿用同一口径，不得回退静默跳过。
 """
 
 from pathlib import Path

@@ -13,7 +13,7 @@
 from pathlib import Path
 
 import check_frontend_invariants as fr
-from helpers import assign_module_lines
+from helpers import assign_module_lines, write
 
 VUE_RELPATH = "views/Huge.vue"
 
@@ -174,6 +174,24 @@ def test_bom_composable_count_no_drift(tmp_path, capsys):
         raise AssertionError("useDrift.ts 未出现在 --print 输出")
 
     assert _count(True) == _count(False) == 201
+
+
+def test_print_with_blocking_file_is_red(tmp_path, capsys):
+    """【G4】--print 在 BLOCKING 非空时判红（fail-closed，LT-3 查数口径）。
+    绿锚无需重复：上方 test_bom_composable_count_no_drift 已断言可解码 BOM
+    文件下 --print 返回 0，本身就是早退误伤防护。"""
+    vue_file = tmp_path / "vue-assetmanagement" / "src" / VUE_RELPATH
+    vue_file.parent.mkdir(parents=True, exist_ok=True)
+    vue_file.write_bytes(b"\xff\xff\xff")  # utf-8-sig/utf-8/gbk 全部解码失败
+    ledger = tmp_path / "Rules_Fiels" / "FR6_composable_ledger.md"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text("", encoding="utf-8")
+    vue_ledger = tmp_path / "Rules_Fiels" / "FR5_vue_ledger.md"
+    vue_ledger.write_text("", encoding="utf-8")
+    rc = fr.main(["--root", str(tmp_path), "--ledger", str(ledger), "--vue-ledger", str(vue_ledger), "--print"])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "[FAIL] 扫描存在 fail-closed 阻断项" in out and VUE_RELPATH in out
 
 
 # ---------------------------------------------------------------------------
@@ -451,3 +469,238 @@ def test_real_repo_frc_green(capsys):
     blocking, _warnings, scanned = check_api_cache_invariants(root)
     assert blocking == []
     assert scanned == 7
+
+
+# ---------------------------------------------------------------------------
+# [BF-225 边界① / 批次 6-1 收口] FR-N：R1 三态化语义护栏（冻结 oracle + 红绿夹具）
+# ---------------------------------------------------------------------------
+
+
+def legacy_logical_line_count(source: str) -> int:
+    """冻结 oracle：重构前 logical_line_count 原样副本（2026-12-15 自 :212-253 复制）。
+
+    禁止随生产 helper 同步修改——此函数为冻结基准，用于捕捉 strip_comments 重构
+    的计数漂移。若两边一起改，本断言失去意义（恒真陷阱已排除：生产侧为薄包装
+    len(strip_comments(source)[1]），本侧为独立实现）。
+    """
+    count = 0
+    in_block = False
+    in_str = None
+    for line in source.splitlines():
+        has_code = False
+        i = 0
+        while i < len(line):
+            c = line[i]
+            if in_str is not None:
+                if c == "\\":
+                    i += 2
+                    continue
+                if c == in_str:
+                    in_str = None
+                i += 1
+                continue
+            if in_block:
+                if c == "*" and i + 1 < len(line) and line[i + 1] == "/":
+                    in_block = False
+                    i += 2
+                    continue
+                i += 1
+                continue
+            if c in ('"', "'", "`"):
+                in_str = c
+                i += 1
+                continue
+            if c == "/" and i + 1 < len(line) and line[i + 1] == "/":
+                i = len(line)
+                continue
+            if c == "/" and i + 1 < len(line) and line[i + 1] == "*":
+                in_block = True
+                i += 2
+                continue
+            if not c.isspace():
+                has_code = True
+            i += 1
+        if has_code:
+            count += 1
+    return count
+
+
+# 对等断言代表夹具：字符串内 //、跨行块注释、模板串 ${...}、纯空行、转义、嵌套反引号
+_PARITY_FIXTURES = [
+    'const u = "http://x//y"\n',  # 字符串内 // 不剥
+    "/* 块\n   注释跨行 */\ncode\n",  # 跨行块注释
+    "const t = `tpl ${scope}：${'{'}x{'}'}`\n",  # 模板串插值花括号
+    "\n\n   \n",  # 纯空行/纯空白
+    "const s = 'a\\\\b' // 尾注释\n",  # 转义 + 行尾注释
+    "const q = `outer ` + 'in' + `back`\n",  # 反引号与单引号交错
+    "function f() {\n  if (x) { return { a: 1 }; } // }\n}\n",  # 嵌套花括号+注释内 }
+]
+
+
+def test_frn_parity_manual_fixtures():
+    """对等断言（手工夹具）：新 helper 计数 == 冻结 oracle（防静默漂移）"""
+    for src in _PARITY_FIXTURES:
+        assert len(fr.strip_comments(src)[1]) == legacy_logical_line_count(src), src
+
+
+def test_frn_parity_real_repo_three_scopes():
+    """对等断言（真仓三域 parity）：FR-5/6/8 全扫描域逐文件比对新旧口径。
+
+    覆盖 .vue script 段（vue_logic_line_count 走同一 logical_line_count 链）——
+    仅 TS parity 全绿拦不住 FR-5 漂移。
+    """
+    root = Path(__file__).resolve().parent.parent.parent
+    src_dir = root / "vue-assetmanagement" / "src"
+    assert src_dir.exists(), "真仓 vue-assetmanagement/src 不存在"
+    # FR-6 composables + FR-8 stores（TS 口径）
+    ts_files = sorted(src_dir.rglob("*.ts"))
+    assert len(ts_files) > 0
+    for path in ts_files:
+        if "__tests__" in path.parts:
+            continue
+        source = fr.read_text(path)
+        if not source:
+            continue
+        assert len(fr.strip_comments(source)[1]) == legacy_logical_line_count(source), path
+    # FR-5 .vue（script 段经 vue_logic_line_count 同链）
+    vue_files = [p for p in sorted(src_dir.rglob("*.vue")) if fr.is_vue_target(p)]
+    assert len(vue_files) > 0
+    for path in vue_files:
+        source = fr.read_text(path)
+        if not source:
+            continue
+        template_lines, script_lines = fr.extract_vue_sections(source)
+        script_src = "\n".join(script_lines)
+        assert (
+            len(fr.strip_comments(script_src)[1]) == legacy_logical_line_count(script_src)
+        ), path
+        # 整文件口径也须一致（vue_logic_line_count 内部走 logical_line_count）
+        assert fr.vue_logic_line_count(source) == (
+            fr.template_effective_lines(template_lines) + legacy_logical_line_count(script_src)
+        ), path
+
+
+# ---- FR-N 规则 1/2 夹具（tmp_path 树，--root 注入）----
+
+
+def _frn_run(tmp_path):
+    """FR-N 专用 main() 运行：仅造 FR-N 面，FR-5/6 台账空（既有夹具不造全四文件）"""
+    ledger = tmp_path / "Rules_Fiels" / "FR6_composable_ledger.md"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    ledger.write_text("", encoding="utf-8")
+    vue_ledger = tmp_path / "Rules_Fiels" / "FR5_vue_ledger.md"
+    vue_ledger.write_text("", encoding="utf-8")
+    return fr.main(["--root", str(tmp_path), "--ledger", str(ledger), "--vue-ledger", str(vue_ledger)])
+
+
+_AUTH_CLEAN = """import { classifyAuthFailure } from '@/utils/requestErrors'
+
+const handled = new WeakSet()
+
+function handleAuthFailure(error: unknown, scope: string): boolean {
+  const transient = classifyAuthFailure(error) === 'transient'
+  if (!handled.has(error as object)) {
+    handled.add(error as object)
+  }
+  return transient
+}
+
+export { handleAuthFailure }
+"""
+
+
+def test_frn_clean_tree_is_green(tmp_path):
+    """绿基线：干净 auth.ts（锚点+classifyAuthFailure）+ 其余三文件在场 → rc=0"""
+    write(tmp_path / fr.FRN_AUTH_REL, _AUTH_CLEAN)
+    for rel in (fr.FRN_GUARDS_REL, fr.FRN_TOKENREFRESH_REL, fr.FRN_REQUEST_REL):
+        write(tmp_path / rel, "export const x = 1\n")
+    assert _frn_run(tmp_path) == 0
+
+
+def test_frn_rule1_reverted_to_isTransientError_is_red(tmp_path, capsys):
+    """规则 1 红：handleAuthFailure 改回 isTransientError（缺 classifyAuthFailure）→ 红"""
+    bad = _AUTH_CLEAN.replace(
+        "classifyAuthFailure(error) === 'transient'", "isTransientError(error)"
+    ).replace(
+        "import { classifyAuthFailure }", "import { isTransientError }"
+    )
+    write(tmp_path / fr.FRN_AUTH_REL, bad)
+    for rel in (fr.FRN_GUARDS_REL, fr.FRN_TOKENREFRESH_REL, fr.FRN_REQUEST_REL):
+        write(tmp_path / rel, "export const x = 1\n")
+    assert _frn_run(tmp_path) == 1
+    out = capsys.readouterr().out
+    assert "handleAuthFailure 判定入口漂移" in out
+
+
+def test_frn_rule1_both_calls_is_red(tmp_path, capsys):
+    """规则 1 补充红：体内同时保留 classifyAuthFailure 与 isTransientError → 仍红"""
+    both = _AUTH_CLEAN.replace(
+        "const transient = classifyAuthFailure(error) === 'transient'",
+        "const transient = classifyAuthFailure(error) === 'transient'\n  const legacy = isTransientError(error)",
+    ).replace(
+        "import { classifyAuthFailure }", "import { classifyAuthFailure, isTransientError }"
+    )
+    write(tmp_path / fr.FRN_AUTH_REL, both)
+    for rel in (fr.FRN_GUARDS_REL, fr.FRN_TOKENREFRESH_REL, fr.FRN_REQUEST_REL):
+        write(tmp_path / rel, "export const x = 1\n")
+    assert _frn_run(tmp_path) == 1
+    out = capsys.readouterr().out
+    assert "含 isTransientError" in out
+
+
+def test_frn_rule1_anchor_missing_is_red(tmp_path, capsys):
+    """规则 1 fail-closed：auth.ts 存在但 handleAuthFailure 锚点缺失 → 红（防改名/删除静默假绿）"""
+    write(tmp_path / fr.FRN_AUTH_REL, "export function renamedGuard(e: unknown) { return false }\n")
+    for rel in (fr.FRN_GUARDS_REL, fr.FRN_TOKENREFRESH_REL, fr.FRN_REQUEST_REL):
+        write(tmp_path / rel, "export const x = 1\n")
+    assert _frn_run(tmp_path) == 1
+    out = capsys.readouterr().out
+    assert "handleAuthFailure 锚点缺失" in out
+
+
+def test_frn_rule2_abortsignal_in_code_is_red(tmp_path, capsys):
+    """规则 2 红：guards.ts 代码区接 AbortController → 红（DR-1 单源禁令）"""
+    write(tmp_path / fr.FRN_AUTH_REL, _AUTH_CLEAN)
+    write(tmp_path / fr.FRN_GUARDS_REL, "const c = new AbortController()\nexport { c }\n")
+    write(tmp_path / fr.FRN_TOKENREFRESH_REL, "export const x = 1\n")
+    write(tmp_path / fr.FRN_REQUEST_REL, "export const x = 1\n")
+    assert _frn_run(tmp_path) == 1
+    out = capsys.readouterr().out
+    assert "AbortSignal 禁令命中" in out and "guards.ts" in out
+
+
+def test_frn_rule2_comment_immunity_is_green(tmp_path):
+    """注释免疫（必选，load-bearing）：AbortController/ERR_CANCELED 只在注释里 → 绿。
+
+    锁住规则 2 正确性对注释剥离的依赖——auth.ts:87 JSDoc 内 AbortSignal 恰为真实形态。
+    """
+    commented = (
+        "/**\n * AbortController 与 ERR_CANCELED 仅作文档样例\n */\n"
+        "// 旧实现用 AbortSignal 取消\n" + _AUTH_CLEAN
+    )
+    write(tmp_path / fr.FRN_AUTH_REL, commented)
+    for rel in (fr.FRN_GUARDS_REL, fr.FRN_TOKENREFRESH_REL, fr.FRN_REQUEST_REL):
+        write(tmp_path / rel, "// ERR_CANCELED 注释样例\nexport const x = 1\n")
+    assert _frn_run(tmp_path) == 0
+
+
+def test_frn_missing_files_is_warn_not_red(tmp_path, capsys):
+    """缺文件 WARN 夹具（正交对：不创建 auth.ts）：四文件全缺 → rc=0 + WARN（fail-open）
+
+    与「锚点缺失红夹具」（造 auth.ts 但无函数）正交：本夹具保既有 _run/_store_run
+    等 tmp_path 夹具（不造 FR-N 四文件）不被 fail-closed 打爆。
+    """
+    rc = _frn_run(tmp_path)
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "FR-N 文件缺失" in out
+    assert "auth.ts" in out
+
+
+def test_frn_real_repo_green(capsys):
+    """真仓绿锚：默认根 FR-N 全量 → blocking 为空、PASS 摘要含 FR-N 段"""
+    assert fr.main([]) == 0
+    out = capsys.readouterr().out
+    assert "[PASS]" in out and "FR-N 语义护栏" in out
+    blocking, _warnings = fr.check_frn(Path(__file__).resolve().parent.parent.parent)
+    assert blocking == []
