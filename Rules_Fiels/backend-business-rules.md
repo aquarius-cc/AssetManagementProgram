@@ -1,10 +1,10 @@
 
 ---
 
-### 📄 文档 4：后端业务规范 `/Rules_Fiels/backend-business-rules.md` (v1.30)
+### 📄 文档 4：后端业务规范 `/Rules_Fiels/backend-business-rules.md` (v1.31)
 
 # 后端业务规范与设计思路 (Backend Business Rules)
-> 版本：v1.30 | 最后更新：2026-12-09
+> 版本：v1.31 | 最后更新：2026-12-14
 > 适用范围：Django 6.0 + DRF 3.16 + PostgreSQL 16
 
 ## 一、设计思路（防腐与一致性）
@@ -205,6 +205,8 @@ P3-9 读面收口后，`RoleViewSet`（list/retrieve）与 `PermissionViewSet`�
 | 7 | `GET /api/v1/users/departments/{department_code}/path/`（面包屑路径） | 部门管理/通讯录/表单选择器 | 同上 |
 | 8 | `GET /api/v1/users/departments/{department_code}/descendants/`（全部后代） | 部门管理/通讯录/表单选择器 | 同上 |
 | 9 | `GET /api/v1/users/departments/{department_code}/parent/`（父部门） | 部门管理/通讯录/表单选择器 | 同上 |
+| 10 | `GET /api/v1/storages/{recordcode}/`（仓库详情） | 仓库编辑表单回显（`StorageForm.vue:147`）/ 回收资产详情仓库卡片（`RecycleAssetBasicDetails.vue:181`）/ 待报废资产表单仓库名查询（`DamagedAssetForm.vue:371`），三处均经 `storageStore.getById` | 字典数据、无 PII：`StorageSerializer` 仅 7 字段（recordcode/storage_code/storage_name/storage_address/storage_type/storage_description/is_active），未序列化 storage_manager（Employee FK）/storage_capacity/storage_location/sort_order/version（2026-12-14 D-11 裁决登记；`AssetForm.vue:114` / `UnregisteredAssetForm.vue:233` 经 composable 仅走 list，不重复登记） |
+| 11 | `GET /api/v1/storages/statistics/`（仓库统计） | 前端零消费（`api/storage.ts` 无 statistics 函数） | **storage 专属**——合同 statistics 已由 BF-127（后端子模块 d48b283，2026-10-21）收至 system_admin，本行不涉合同；聚合值（总数＋类型分布）可由开放 list 全量派生，保留开放无保密损失（2026-12-14 D-11 裁决登记，对齐本节前言「未登记即越权面」） |
 
 > **接受面明示（2026-12-09 用户拍板 B）**：一般登录用户可枚举完整组织架构——`tree`/list/retrieve/children/path/descendants/parent 响应均为**全量返回**，含 `employee_count` 部门规模字段；**仅 `employees` action 有行级隔离**（`department_view.py:131` 的 `is_department_visible`，越权 404），其余只读端点无行级过滤。此全量返回即本次登记豁免之理由。
 
@@ -387,6 +389,7 @@ P3-9 读面收口后，`RoleViewSet`（list/retrieve）与 `PermissionViewSet`�
 | 端点日志范围 | 豁免仅限健康探测端点的 SDK 级重试与日志级别；不扩展至其他外部调用。DB 探测语句超时、编排侧 `urlopen()` 无 timeout 另挂 D-13 | D-13 |
 
 ## 六、变更日志
+- v1.31 (2026-12-14): **[PATCH-BE] §4.2.1 新增 #10/#11 storage retrieve/statistics 豁免登记 + 文档头部版本三点同步（D-11/W-2 裁决收口，零代码）**——2026-12-14 产品拍板 D-11「维持现状」：不加 scope，仓储读面保持开放＋登记豁免；合同侧读面已由 BF-127（后端子模块 d48b283，2026-10-21）收至 system_admin，无需登记。① §4.2.1 新增 #10 `GET /api/v1/storages/{recordcode}/`（消费方 3 处直证，StorageSerializer 7 字段无 PII 无金额）与 #11 `GET /api/v1/storages/statistics/`（storage 专属、前端零消费、聚合可由开放 list 派生），不重排 #1~#9；② 版本标记三处（:4 标题 / :7 版本行 / 本日志顶）同步至 v1.31——对齐 v1.24「版本字段三处漂移收敛（:4/:7/日志顶）」先例，防 :4 单独漂移；③ 裁决全文、四条理由与 O-7 归属见 `Rules_Fiels/Duplicate_Codes/complete-patterns.md` D-11 条（v2.9.81）。**§5.4 不适用**：纯登记/翻牌，不收紧阈值、不改变 CI 阻断行为。登记：D-11/W-2 裁决收口批（W-2 翻牌 `docs/Review/遗留需修复问题20261212.md` :28/:140/:164）。
 - v1.30 (2026-12-09): **[PATCH-BE] §4.2.1 读面豁免登记（批次 3/M3，零代码）**——用户拍板方案 B：组织元数据无 PII、可公开，部门只读端点不收口而是正式登记豁免。① 订正原 #1 端点的失真路径 `/api/v1/departments/tree/` → `/api/v1/users/departments/tree/`（真实路由 `config/urls.py:124` + `usermanagement/urls.py:23`）；② 订正原 #1 理由「部门数据范围已由行级隔离保证」——`build_department_tree()` 实际全量查询，与表述不符，改为「组织元数据、无 PII」；③ 新增 #4~#9 六行，覆盖 department 的 list/retrieve/children/path/descendants/parent；④ `employees` 动作保持既有行级隔离，不登记；⑤ 明示接受面：一般登录用户可枚举含 `employee_count` 的完整组织架构。同步修正文档头部 v1.27/v1.29 双处漂移至 v1.30。**§5.4 不适用**：纯登记补录与失实订正，不收紧阈值、不改 CI 阻断行为。登记：BF-219。
 - v1.29 (2026-11-18): **[MA-22] B1 信封豁免登记**——根级 6 端点（`/`、`/health/`、`/ready/`、`/metrics/`、`/api/v1/frontend-logs/`、`/_csp-violation-report/`）豁免信封包装，各自响应形态为对外契约不得单方变更（消费方：healthcheck/Prometheus/浏览器原生上报/前端 sendBeacon）；api_root 删除 `"admin"` 键（H10 注释改写为「根路径不重定向」，/admin/ 挂载事实不变）。**§1.3 不触发**：未改信封端点响应体。登记：BF-198（批次 D 收口）。
 - v1.28 (2026-11-17): **[PATCH-BE] MA-11 AuthUser 写权限例外登记**——§4.2「系统配置…用户」行与 B11 条文补注 self-service 例外（本人经具名权限类 `IsSystemAdminOrSelf` 自助改/删自己账号；system_admin 任意操作），措辞为「写操作经具名权限类校验，自助为 §4.2/B11 有登记例外」。代码落点 `core/permissions.py` + `apps/authusermanagement/views.py`（提交 `d0bd300`）；矩阵 :172 原无此例外登记（实测订正）。**§5.4 不适用**：仅登记补注，不收紧阈值、不改变 CI 阻断行为。登记：BF-197（批次 C 收口）。
