@@ -54,6 +54,13 @@ jobs:
       # 脚本仅依赖标准库(ast/pathlib)。台账：Rules_Fiels/BR6_file_length_ledger.md
       - name: BR-6 文件长度护栏
         run: python ../scripts/check_file_length_guard.py
+      # 软删写集封闭不变量护栏(D-16/W-3)：锁定 BaseModel.delete() 的 update_fields
+      # 为封闭二元组("is_deleted","updated_at")，禁追加 is_active，禁字面量写集回潮，
+      # 禁未审批 delete() 覆写。与 BR-4/BR-6 同 job：脚本仅依赖标准库(ast/line_metrics)，
+      # 无需安装 Django；路径基于 __file__ 解析，与 working-directory 无关。
+      # 台账：Rules_Fiels/Duplicate_Codes/complete-patterns.md D-16 条目。
+      - name: 软删写集封闭不变量护栏
+        run: python ../scripts/check_soft_delete_invariants.py
       # BR-D1 部署入口护栏(M-36)：锁定 docker-entrypoint.sh 的 set -e 语义与
       # migrate/collectstatic 关键步显式 || exit 1，防止回退为「迁移失败仍启动」。
       # 仅规则①②，不做 shell 白名单通用静态分析(误报不可控，评审决议)。

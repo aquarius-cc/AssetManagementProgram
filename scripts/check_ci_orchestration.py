@@ -21,8 +21,8 @@ CT-6 迁移红线从未进部署链回查面（M-01 根因）。
 断言四（双名单生效性，M-01）：ci-cd 门禁回查 step 必须走 scripts/gate_recheck.py
 （双名单唯一真源 RECHECK_NAMES），防内联单名单回查回潮把迁移红线静默移出回查面。
 断言五（push 面三点断言，S-1/P-3）：duplicate-guard.yml 删除后护栏自测的
-push 面唯一依赖 ci.yml:backend-lint——自测 step 文本、5 个护栏自测文件的
-真仓绿锚、BR-4/BR-6 直跑 step 文本三者必须全在场。
+push 面唯一依赖 ci.yml:backend-lint——自测 step 文本、6 个护栏自测文件的
+真仓绿锚、BR-4/BR-6/软删写集直跑 step 文本三者必须全在场。
 断言七（覆盖率门禁固化点，M-21）：ci.yml 的覆盖率门禁九项固化点必须在场
 （后端整体 80 / 四个 Service 各 90 / 前端分层阈值 / CT-7 声明版本两处 /
 覆盖率数字证据），删除任一 step 或 Service 专项缩水即判红，防门禁静默稀释。
@@ -63,15 +63,20 @@ GATE_RECHECK_MARKER = "python3 scripts/gate_recheck.py"
 GUARD_SELFTEST_MARKER = "pytest ../scripts/tests -q"
 BR4_RUN_MARKER = "python ../scripts/check_function_length_guard.py"
 BR6_RUN_MARKER = "python ../scripts/check_file_length_guard.py"
+# 【D-16/W-3，2026-12-16】新增软删写集封闭不变量护栏直跑 marker（第 3 个直跑护栏）
+SOFT_DELETE_RUN_MARKER = "python ../scripts/check_soft_delete_invariants.py"
 REAL_REPO_ANCHOR = "def test_real_repo_default_root_green"
 # 【M-34/M-11，2026-11-10】新增第 5 项：密钥指纹护栏自测（真仓绿锚覆盖 53 处
 # 夹具分流 + 已轮换凭据指纹零回流）
+# 【D-16/W-3，2026-12-16】新增第 6 项：软删写集封闭不变量护栏自测（A1/A2/B/C/D
+# 逐规则红绿夹具 + G-0 decode/SyntaxError + 真仓绿锚）
 GUARD_REAL_REPO_ANCHORS = (
     "scripts/tests/test_duplicate_invariants.py",
     "scripts/tests/test_frontend_invariants.py",
     "scripts/tests/test_file_length_guard.py",
     "scripts/tests/test_function_length_guard.py",
     "scripts/tests/test_check_secret_fingerprints.py",
+    "scripts/tests/test_soft_delete_invariants.py",
 )
 # 断言六（BF-183 首跑 42432138344 修复）：变更面 GITHUB_ENV 写入必须走 heredoc
 # 形式（多行兼容、空值必定义变量），③/④ 读取必须走 set -u 安全形式
@@ -306,9 +311,12 @@ def audit_guard_push_surface(root):
         problems.append(
             f"ci.yml: 护栏自测 step 缺失（{GUARD_SELFTEST_MARKER}）——G/FR 护栏 push 面消失（S-1）"
         )
-    for marker, label in ((BR4_RUN_MARKER, "BR-4"), (BR6_RUN_MARKER, "BR-6")):
+    for marker, label in ((BR4_RUN_MARKER, "BR-4"), (BR6_RUN_MARKER, "BR-6"),
+                          (SOFT_DELETE_RUN_MARKER, "软删写集")):
         if marker not in ci_text:
-            problems.append(f"ci.yml: {label} 直跑 step 缺失（{marker}）——长度护栏 push 面消失（S-1）")
+            problems.append(f"ci.yml: {label} 直跑 step 缺失（{marker}）——长度护栏 push 面消失（S-1）"
+                            if label != "软删写集" else
+                            f"ci.yml: {label} 直跑 step 缺失（{marker}）——软删写集护栏 push 面消失（S-1）")
     for relative in GUARD_REAL_REPO_ANCHORS:
         path = root / relative
         if not path.exists():
@@ -402,7 +410,7 @@ def main(argv=None):
         print("→ security-summary 窄断言：needs 须含 weekly-report，汇总 step 须走外部脚本（M-18/S-3）。")
         print("→ 迁移触发形态：migration-check on 段必须含 push（M-01 防休眠）。")
         print("→ 双名单生效性：门禁回查 step 必须走 scripts/gate_recheck.py（M-01）。")
-        print("→ push 面三点：ci.yml 自测 step + 5 真仓绿锚 + BR-4/BR-6 直跑文本（S-1/P-3）。")
+        print("→ push 面三点：ci.yml 自测 step + 6 真仓绿锚 + BR-4/BR-6/软删写集直跑文本（S-1/P-3）。")
         print("→ 变更面 env 安全：GITHUB_ENV heredoc 写入 + ③/④ set -u 安全读取（42432138344 首跑红直证）。")
         print("→ 覆盖率门禁固化点九项：后端整体 80 / 四 Service 各 90 / 前端分层 / CT-7 双取数 / SUMMARY 证据（M-21）。")
         return 1
