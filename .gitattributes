@@ -1,2 +1,8 @@
 # 提交钩子禁止行尾转换：shell 脚本遇 CRLF 会解析失败（Git for Windows 实测）
 .githooks/** -text
+
+# GitHub Actions workflow 锁定 LF：core.autocrlf=true 下无 text 属性会按扩展名
+# 自动判文本、checkout 折 CRLF 入库折 LF，工作树长期 CRLF 致 WSL 侧索引 stat 失配显 M
+# （2026-12-18 实测：ci-cd.yml/ci.yml/security-scan.yml 工作树均 CRLF）。显式 text eol=lf
+# 强制入库与工作树皆 LF，消除混合态与 stat 伪影。
+.github/workflows/** text eol=lf
