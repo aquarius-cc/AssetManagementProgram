@@ -17,7 +17,7 @@
 ## 约束
 
 - 各删除服务必须维持：行级隔离 apply_user_scope、审计写路径、fail-closed 错误码契约（BR-3 硬编码谓词禁回潮）。
-- 重复不变量护栏（check_duplicate_invariants.py G-0~G-8）继续作为回归面，新增第 4 套同型实现将被护栏拦截。
+- 重复不变量护栏（check_duplicate_invariants.py G-0~G-9）继续作为回归面，新增第 4 套同型实现将被护栏拦截。（G-9 于 2026-12-18 经独立 §5.2 [HALT] 审批上线，新增「批删 service 的 user 必须 kw-only 必填」形态约束——本 ADR 状态为开放，其约束条款随护栏面同步更新。）
 
 ## 复评触发条件
 

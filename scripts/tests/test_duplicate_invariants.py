@@ -1,4 +1,4 @@
-"""重复代码回归护栏（G-1~G-3、G-5~G-8）自测：每条不变量造一个复发夹具证红，干净镜像证绿。
+"""重复代码回归护栏（G-1~G-3、G-5~G-9）自测：每条不变量造一个复发夹具证红，干净镜像证绿。
 
 护栏：scripts/check_duplicate_invariants.py（进程内调用 main()，--root 注入夹具根）。
 """
@@ -294,6 +294,43 @@ def test_g8_docstring_noise_green(tmp_path, capsys):
           "def f():\n"
           '    """示例: role=\'dept_manager\', employee_status=\'active\'"""\n'
           "    return '有效值为: active, left, retirement'\n")
+    assert g.main(["--root", str(tmp_path)]) == 0
+    assert "[RESULT] PASS" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# G-9：批删 service 的 user 必须 kw-only 必填（B-47 收口纪律）
+# --------------------------------------------------------------------------
+
+
+def test_g9_user_positional_form_red(tmp_path, capsys):
+    """user 落在位置参数形态 → 红（G-9 管形态，user 存在性由 G-6 管）。"""
+    write(tmp_path / "asset_management_backend" / "apps" / "x" / "services" / "a.py",
+          "class S:\n    def batch_delete_thing(self, ids, user=None):\n        pass\n")
+    assert g.main(["--root", str(tmp_path)]) == 1
+    assert "G-9" in capsys.readouterr().out
+
+
+def test_g9_user_kwonly_with_default_red(tmp_path, capsys):
+    """user 在 kw-only 但带默认值（可选形态）→ 红。"""
+    write(tmp_path / "asset_management_backend" / "apps" / "x" / "services" / "a.py",
+          "class S:\n    def batch_delete_thing(self, ids, *, user=None):\n        pass\n")
+    assert g.main(["--root", str(tmp_path)]) == 1
+    assert "G-9" in capsys.readouterr().out
+
+
+def test_g9_user_kwonly_required_green(tmp_path, capsys):
+    """user 为 kw-only 必填 → 绿。"""
+    write(tmp_path / "asset_management_backend" / "apps" / "x" / "services" / "a.py",
+          "class S:\n    def batch_delete_thing(self, ids, *, user):\n        pass\n")
+    assert g.main(["--root", str(tmp_path)]) == 0
+    assert "[RESULT] PASS" in capsys.readouterr().out
+
+
+def test_g9_exempt_green(tmp_path, capsys):
+    """豁免名单（system_admin-only 域）不受 G-9 形态约束。"""
+    write(tmp_path / "asset_management_backend" / "apps" / "x" / "services" / "a.py",
+          "class S:\n    def batch_delete_department(self, jobcodes):\n        pass\n")
     assert g.main(["--root", str(tmp_path)]) == 0
     assert "[RESULT] PASS" in capsys.readouterr().out
 

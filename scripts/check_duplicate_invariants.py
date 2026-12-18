@@ -5,7 +5,7 @@
 
 退出码：
   0 = 全部通过
-  1 = 阻断项失败（G-0、G-1~G-3、G-5~G-8 任一命中）
+  1 = 阻断项失败（G-0、G-1~G-3、G-5~G-9 任一命中）
 
 用法：python scripts/check_duplicate_invariants.py
 """
@@ -45,11 +45,11 @@ def _source(path: Path):
     - 文件不存在 → None（由调用方按各自不变量语义判定，如 G-2 缺服务文件 = 不触发，既有语义）
     - 零字节（如 __init__.py，现实仓 11 个真实实例）→ None（合法空文件，无任何不变量可命中）
     - 非空但解码失败（三种编码均失败）→ BLOCKING「G-0 解码失败」并返回 None——护栏向失败，
-      不得静默跳过（B-31 缺陷族：BOM/不可解码文件不得绕过 G-1~G-8）。
+      不得静默跳过（B-31 缺陷族：BOM/不可解码文件不得绕过 G-1~G-9）。
 
     read_text/iter_py_files 为 line_metrics 单源（utf-8-sig 打头，DR-1），
     本地自实现已删（M-02：原解码序 utf-8 先行，BOM 文件 ast.parse 抛
-    SyntaxError 被静默跳过 → G-1~G-8 全可绕过，假绿）。
+    SyntaxError 被静默跳过 → G-1~G-9 全可绕过，假绿）。
     """
     if not path.exists() or path.stat().st_size == 0:
         return None
@@ -263,7 +263,7 @@ def _iter_ast_trees(apps_dir: Path):
 
     零字节文件合法跳过；非空文件必须可解码且可解析——解码失败/语法错误 →
     G-0 阻断项（M-02/B-31：原 SyntaxError 静默 continue，BOM/语法破损文件
-    可绕过 G-6/G-7/G-8；不可解码文件 ast.parse 空串成空模块，同型假绿）。
+    可绕过 G-6/G-7/G-8/G-9；不可解码文件 ast.parse 空串成空模块，同型假绿）。
     """
     for path in apps_dir.rglob("*.py"):
         source = _source(path)
@@ -279,28 +279,74 @@ def _iter_ast_trees(apps_dir: Path):
         yield path, tree
 
 
-def check_g6_batch_delete_services_carry_user():
-    """G-6: service 层批量删除必须携带 user 参数（BF-170，B14 逐条校验自动化断言）
+def _iter_service_batch_delete_defs(apps_dir: Path):
+    """service 层 batch_delete_* 定义的统一遍历入口（G-6 / G-9 共用，DR-1）。
 
     范围谓词：父目录名 == services 或 文件名 == services.py（覆盖包式与单文件两种布局）。
-    仅断言 user 参数存在（AST arg 检测），不断言默认值/跳过分支——
-    「必填无跳过」由签名纪律与 CT-1 用例在运行时约束。
+    仅遍历 service 范围内的 batch_delete_* 函数定义（不含 views/ 与 core/）。
+
+    职责边界：G-6 断言 user「存在」，G-9 断言 user「形态」（kw-only 必填）；
+    user 缺失时不判红，交由 G-6 负责。
     """
-    apps_dir = BACKEND / "apps"
-    if not apps_dir.exists():
-        return
     for path, tree in _iter_ast_trees(apps_dir):
         is_service_file = path.parent.name == "services" or path.name == "services.py"
         if not is_service_file:
             continue
         rel = path.relative_to(ROOT)
         for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("batch_delete_"):
-                args = {a.arg for a in node.args.args + node.args.kwonlyargs}
-                if "user" not in args and node.name not in G6_G7_EXEMPT:
-                    BLOCKING.append(
-                        f"G-6 批量删除服务缺少 user 参数 {rel}:{node.lineno} {node.name}（B14 逐条校验）"
-                    )
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
+                "batch_delete_"
+            ):
+                yield rel, node
+
+
+def check_g6_batch_delete_services_carry_user():
+    """G-6: service 层批量删除必须携带 user 参数（BF-170，B14 逐条校验自动化断言）
+
+    范围谓词与遍历入口见 _iter_service_batch_delete_defs（与 G-9 共用，DR-1）。
+    仅断言 user 参数存在（AST arg 检测），不断言默认值/跳过分支——
+    「必填无跳过」由签名纪律与 CT-1 用例在运行时约束，形态由 G-9 断言。
+    """
+    apps_dir = BACKEND / "apps"
+    if not apps_dir.exists():
+        return
+    for rel, node in _iter_service_batch_delete_defs(apps_dir):
+        args = {a.arg for a in node.args.args + node.args.kwonlyargs + node.args.posonlyargs}
+        if "user" not in args and node.name not in G6_G7_EXEMPT:
+            BLOCKING.append(
+                f"G-6 批量删除服务缺少 user 参数 {rel}:{node.lineno} {node.name}（B14 逐条校验）"
+            )
+
+
+def check_g9_batch_delete_user_kwonly_required():
+    """G-9: 批删 service 的 user 必须 kw-only 必填（B-47 收口纪律）
+
+    职责划分：G-6 断言 user「存在」，G-9 断言 user「形态」——user 落在位置参数
+    形态即红（形态 A）；user 在 kw-only 但带默认值（可选形态）即红（形态 B）；
+    仅 kw-only 且无默认值为绿。user 完全缺失时不判红，交由 G-6 负责。
+
+    范围谓词与遍历入口复用 _iter_service_batch_delete_defs（DR-1）；豁免名单复用
+    G6_G7_EXEMPT 单源（system_admin-only 域权限已在视图层兜底）。
+    """
+    apps_dir = BACKEND / "apps"
+    if not apps_dir.exists():
+        return
+    for rel, node in _iter_service_batch_delete_defs(apps_dir):
+        if node.name in G6_G7_EXEMPT:
+            continue
+        a = node.args
+        if "user" in {x.arg for x in a.posonlyargs} | {x.arg for x in a.args}:
+            BLOCKING.append(
+                f"G-9 批删 user 为位置参数形态 {rel}:{node.lineno} {node.name}"
+                f"（须改为 kw-only 必填：*, user）"
+            )
+        elif "user" in {x.arg for x in a.kwonlyargs}:
+            i = [x.arg for x in a.kwonlyargs].index("user")
+            if i < len(a.kw_defaults) and a.kw_defaults[i] is not None:
+                BLOCKING.append(
+                    f"G-9 批删 user 为可选形态（有默认值）{rel}:{node.lineno} {node.name}"
+                    f"（须改为 kw-only 必填：*, user）"
+                )
 
 
 def check_g8_enum_literals_absent():
@@ -396,7 +442,7 @@ def check_g7_view_batch_delete_wired():
 
 def main(argv=None) -> int:
     global ROOT, BACKEND, FRONTEND
-    parser = argparse.ArgumentParser(description="重复代码回归护栏 (G-1~G-3、G-5~G-8)")
+    parser = argparse.ArgumentParser(description="重复代码回归护栏 (G-1~G-3、G-5~G-9)")
     parser.add_argument("--root", type=Path, default=None, help="扫描根目录(默认仓库根)")
     args = parser.parse_args(argv)
 
@@ -413,6 +459,7 @@ def main(argv=None) -> int:
     check_g6_batch_delete_services_carry_user()
     check_g7_view_batch_delete_wired()
     check_g8_enum_literals_absent()
+    check_g9_batch_delete_user_kwonly_required()
 
     for item in BLOCKING:
         print(f"[BLOCK] {item}")
