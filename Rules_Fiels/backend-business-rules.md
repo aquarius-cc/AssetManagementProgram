@@ -1,10 +1,10 @@
 
 ---
 
-### 📄 文档 4：后端业务规范 `/Rules_Fiels/backend-business-rules.md` (v1.31)
+### 📄 文档 4：后端业务规范 `/Rules_Fiels/backend-business-rules.md` (v1.33)
 
 # 后端业务规范与设计思路 (Backend Business Rules)
-> 版本：v1.31 | 最后更新：2026-12-14
+> 版本：v1.33 | 最后更新：2026-12-19
 > 适用范围：Django 6.0 + DRF 3.16 + PostgreSQL 16
 
 ## 一、设计思路（防腐与一致性）
@@ -234,7 +234,7 @@ P3-9 读面收口后，`RoleViewSet`（list/retrieve）与 `PermissionViewSet`�
 | B11 | **RBAC 权限检查** | 所有写操作（create/update/destroy）**必须**通过权限类校验角色，**禁止**仅用 `IsAdminUser` 作为唯一写权限控制；「用户」域写操作已归一至具名权限类 `IsSystemAdminOrSelf`（system_admin 任意 / 本人 `auth_id` 自助），自助为 §4.2 矩阵「用户」行**有登记例外**，非 IsAdminUser 单控 | 补充角色权限类 |
 | B12 | **行级数据隔离** | Selector 层**必须**实现 `get_queryset_for_user(user)` 方法，根据用户角色和部门范围过滤查询结果 | 补充 Selector 方法 |
 | B13 | **部门归属动态解析** | 资产的部门归属**禁止**使用冗余字段存储，**必须**通过 `resolve_asset_department_codes()` 动态解析 | 删除冗余字段，改用动态解析 |
-| B14 | **批量操作逐条校验** | 批量删除/批量更新**必须**逐条校验权限，无权限的条目跳过并返回错误，**禁止**整体校验 | 改为逐条校验 |
+| B14 | **批量操作逐条校验** | 批量删除/批量更新**必须**逐条校验权限，无权限的条目跳过并返回错误，**禁止**整体校验。**签名纪律**：service 层 `batch_delete_*` 的 `user` 必须为 kw-only 且无默认值（形态 `..., *, user: Any`），禁止位置参数或 `user=None` 可选形态；`*` 一律置于 `operator_name` 之后，前置参数（含 `operator_jobcode`、`delete_service_method` 及各域首参）保持原有位置形态，不得挤成 kw-only。豁免名单 = `G6_G7_EXEMPT`（system_admin-only 域）。CI 由 G-9 断言。 | 改为逐条校验 + 签名改 kw-only 必填 |
 
 ### 4.5 未登记资产细则（增补，4.2 矩阵原文不改）
 
@@ -386,9 +386,11 @@ P3-9 读面收口后，`RoleViewSet`（list/retrieve）与 `PermissionViewSet`�
 | 重试预算 | `socket_timeout × (n+1) + DB 探测耗时 < 10s` ⇒ **0 ≤ n ≤ 1**；`n<0` 由 `max(0, n)` 运行时兜底（至少 1 次探测 + 1 条 WARNING，防 `range(0)` 静默恒红），类型/越界由 CI 静态护栏断言 `isinstance(n, int) and 0 <= n <= 1` 阻断（B8 内 H1）；运行时不抛异常（防配置错误放大为 500） | compose `timeout: 10s` |
 | 重试异常面 | 统一 `except Exception`，不依赖 `redis-py 6.2.0` 异常层次（其 `redis.exceptions.*` 不继承内建 `ConnectionError`）；仅末次尝试记 1 条日志 | AR-1 / Fact-1 |
 | `REDIS_URL` | 探针 `os.environ.get` 与 `production.py:111` 的 `os.getenv` 为**同源环境变量读取、非重复实现**（注入点 `docker-compose.prod.yml:37`）；真实 dev/test 未注入时空串使探针恒 unhealthy 属**存量行为，本批不收口**（`production.py:117` fail-closed 与响应体均不动；测试经 `sys.modules` 注入假模块不受影响） | DR-1 / D-13 |
-| 端点日志范围 | 豁免仅限健康探测端点的 SDK 级重试与日志级别；不扩展至其他外部调用。DB 探测语句超时、编排侧 `urlopen()` 无 timeout 另挂 D-13 | D-13 |
+| 端点日志范围 | 豁免仅限健康探测端点的 SDK 级重试与日志级别；不扩展至其他外部调用。DB 探测语句超时、编排侧 `urlopen()` 无 timeout 另挂 D-13。**DB 探针 statement_timeout 作用域约束（BF-233 收口）**：`set_config('statement_timeout', ..., true)` 的 is_local 语义仅当前事务有效，必须与 `SELECT 1` 纳入同一 `transaction.atomic()` 块方可生效——autocommit 下逐语句独立事务致设置立即失效（`health_probe.py:38-43` 已包裹）。**ATOMIC_REQUESTS 重评义务**：若将来开启 `ATOMIC_REQUESTS`，本 atomic 退化为 savepoint、is_local 作用域扩至外层事务，开启前须重评本约束并补回归测试。 | D-13 / BF-233 |
 
 ## 六、变更日志
+- v1.33 (2026-12-19): **[PATCH-BE] §5.2 DB 探针 statement_timeout 作用域约束登记（BF-233 D-13① 缺口收口，零跨端契约变更）**——:389「端点日志范围」行整行替换（不增删行、行号零漂移）：追加 is_local + atomic 同事务约束（autocommit 下逐语句独立事务致 `set_config(..., true)` 立即失效，`health_probe.py:38-43` 已包裹 `transaction.atomic()`）+ ATOMIC_REQUESTS 未来开启须重评义务。**已知失准登记**：本日志顶插入致 v1.32 条目 :392→:393 顺移，依「历史条目不回溯改写 / 加法口径不回写」先例（v1.32 条目内 :392 漂移登记同范式）不回写，登记于此。**§5.4 不触发沙盒期**：纯口径登记补录，不收紧阈值、不改 CI 阻断行为（沿 v1.31/v1.32 先例）。登记：BF-233 / complete-patterns.md D-13 功能性缺口追记。
+- v1.32 (2026-12-19): **[PATCH-BE] B14 补入批删 service 签名纪律（B-47 规范缺口收口，零业务代码）**——依 §5.2 人工拍板，B14 约束内容整行替换：运行时「逐条校验」原文保留，追加签名纪律——service 层 `batch_delete_*` 的 `user` 必须 kw-only 且无默认值，`*` 置于 `operator_name` 之后且前置参数形态不变，豁免名单 = `G6_G7_EXEMPT`（system_admin-only 域），CI 由 G-9 断言。该纪律此前仅存于账本实践（A-52 必填无跳过 + A-73 recycle + B-47 四处收口 + G-9 护栏），补入后成为成文既有规范。版本三处同步（:4 标题 / :7 版本行 / 本日志顶）至 v1.32。行号安全性：B14 为表内整行替换、不增删行，:237 行号不漂移，红测文件头注与账本行号引用无需同步。**已知失准登记**：`Rules_Fiels/Duplicate_Codes/complete-patterns.md` v2.9.81 条目（:1648）内「backend-business-rules.md :208/:209/:392」之 `:392` 引用随本日志顶插入顺移至 :393（v1.31 条目现锚），:392 变更为本 v1.32 条目，依「历史条目不回溯改写 / 加法口径不回写」先例（`docs/Review/遗留问题清单20261217.md:20`）不回写，登记于此。**§5.4 不触发沙盒期**：既有实践登记补录（依 v3.7.7 先例，G-9 已 CI 阻断、真仓 13 个 `batch_delete_*` = 8 合规/5 豁免/0 红、不新增阈值、不改 CI 阻断行为）。登记：B-47 / BF-232；根级 AGENTS.md v3.8.1。
 - v1.31 (2026-12-14): **[PATCH-BE] §4.2.1 新增 #10/#11 storage retrieve/statistics 豁免登记 + 文档头部版本三点同步（D-11/W-2 裁决收口，零代码）**——2026-12-14 产品拍板 D-11「维持现状」：不加 scope，仓储读面保持开放＋登记豁免；合同侧读面已由 BF-127（后端子模块 d48b283，2026-10-21）收至 system_admin，无需登记。① §4.2.1 新增 #10 `GET /api/v1/storages/{recordcode}/`（消费方 3 处直证，StorageSerializer 7 字段无 PII 无金额）与 #11 `GET /api/v1/storages/statistics/`（storage 专属、前端零消费、聚合可由开放 list 派生），不重排 #1~#9；② 版本标记三处（:4 标题 / :7 版本行 / 本日志顶）同步至 v1.31——对齐 v1.24「版本字段三处漂移收敛（:4/:7/日志顶）」先例，防 :4 单独漂移；③ 裁决全文、四条理由与 O-7 归属见 `Rules_Fiels/Duplicate_Codes/complete-patterns.md` D-11 条（v2.9.81）。**§5.4 不适用**：纯登记/翻牌，不收紧阈值、不改变 CI 阻断行为。登记：D-11/W-2 裁决收口批（W-2 翻牌 `docs/Review/遗留需修复问题20261212.md` :28/:140/:164）。
 - v1.30 (2026-12-09): **[PATCH-BE] §4.2.1 读面豁免登记（批次 3/M3，零代码）**——用户拍板方案 B：组织元数据无 PII、可公开，部门只读端点不收口而是正式登记豁免。① 订正原 #1 端点的失真路径 `/api/v1/departments/tree/` → `/api/v1/users/departments/tree/`（真实路由 `config/urls.py:124` + `usermanagement/urls.py:23`）；② 订正原 #1 理由「部门数据范围已由行级隔离保证」——`build_department_tree()` 实际全量查询，与表述不符，改为「组织元数据、无 PII」；③ 新增 #4~#9 六行，覆盖 department 的 list/retrieve/children/path/descendants/parent；④ `employees` 动作保持既有行级隔离，不登记；⑤ 明示接受面：一般登录用户可枚举含 `employee_count` 的完整组织架构。同步修正文档头部 v1.27/v1.29 双处漂移至 v1.30。**§5.4 不适用**：纯登记补录与失实订正，不收紧阈值、不改 CI 阻断行为。登记：BF-219。
 - v1.29 (2026-11-18): **[MA-22] B1 信封豁免登记**——根级 6 端点（`/`、`/health/`、`/ready/`、`/metrics/`、`/api/v1/frontend-logs/`、`/_csp-violation-report/`）豁免信封包装，各自响应形态为对外契约不得单方变更（消费方：healthcheck/Prometheus/浏览器原生上报/前端 sendBeacon）；api_root 删除 `"admin"` 键（H10 注释改写为「根路径不重定向」，/admin/ 挂载事实不变）。**§1.3 不触发**：未改信封端点响应体。登记：BF-198（批次 D 收口）。
