@@ -11568,7 +11568,7 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
   3. **包3 契约文档**（后端 `62e1167` + 根 `0f4e1d6`/`7fbe3ad`）：MA-22① B1 信封豁免登记表（根级 6 端点+消费方+理由，v1.29 变更日志）；② api_root 删 "admin" 键 + H10 注释改写「根路径不重定向」（schema 零漂移已验证）；③ 7 处 AI_REVIEW_NEEDED 复核意见另行呈现（逐条批，AI 不自删）；MA-24 前置清单归档 + 清理 .stryker-tmp/sandbox-* ×6 与 everything-claude-code/；MA-29 R-3 计划销项标注；MA-30 交叉引用留痕。
   4. **包4 护栏账本**（根 `0398228`）：MA-26 B-31 缺陷族第④⑤处收编——三护栏（BR-4/BR-6/前端⑤）统一 G-0 fail-closed（零字节豁免、非空不可解码→BLOCKING、SyntaxError→BLOCKING 不再 WARN 跳过），三套测试先红后绿补 7 用例（含 docstring 用例夹具修正——旧版静默跳过曾使其假绿）；真仓三护栏 PASS；MA-27 维持登记态（C-14 裁决在场）。
 - **终态门禁（本机实测，CT-7 口径：权威以 CI run 为准）**：后端定向（state_machine 71 / 迁移日志 2 / recycle 三件 56 / notification+masking 35 / health_ready 12）+ ruff/mypy 逐包绿；前端 type-check/lint:ci/format:check 绿 + 定向（statusMapping 40 / paginationDefaults / Format+ContractPaymentRecord 80 / useNotification 172）。
-- **如实标注**：后端 mutmut 本机未跑（Windows 限制，参照 BF-196 先例留 CI 收口）；MA-22③ 7 处 AI_REVIEW_NEEDED 已获用户批准并删除（后端 `6451682`/前端 `f1d97f4`/scripts `a376da3`，残留 rg 归零、53 护栏自测通过）；MA-19 P1 经用户拍板：脱敏表维持仅 employee_phone，其它字段**暂不脱敏为有意决策**（非遗漏，后续按需另批）。
+- **如实标注**：后端 mutmut 本机未跑（Windows 限制，参照 BF-196 先例留 CI 收口）；MA-22③ 7 处 AI_REVIEW_NEEDED 已获用户批准并删除（后端 `6451682`/前端 `f1d97f4`/scripts `a376da3`，残留 rg 归零、53 护栏自测通过）；MA-19 P1 经用户拍板：脱敏表维持仅 employee_phone，其它字段**暂不脱敏为有意决策**（非遗漏，后续按需另批；2026-12-20 按需另批结论见 BF-238：盘点收口 auth_phone 不入快照，登记表维持原表）。
 - **关联**：merge-audit-20261116.md MA-16~30 与 §十收口小节；BF-195/196/197（批次 A/B/C 先例）；[PATCH-BE] v1.28/v1.29；complete-patterns.md B-44 语义决策追加。
 
 ## BF-199【已关闭】MA-23 独立迁移批次——factory_boy 工厂奠基 + 渐进迁移 + T2/T14 条文对齐 + .vue 棘轮重基｜来源：`docs/Review/merge-audit-20261116.md` MA-23（B-N-09 + N-10 + N-11，独立于批次 D）
@@ -12161,3 +12161,51 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **残余**：本条目为【待确认】状态，待产品拍板后另立批次落地。若选 A 则零代码、只改威胁模型；若选 B 则跨模块（后端序列化器×2 + 导出列 + 前端×2 + schema 重导），需 §5.2 审批后实施。
 
 *登记人：AtomCode ｜ 状态：【待决策】，2026-12-20*
+
+---
+
+## BF-238【已关闭】审计快照脱敏登记表盘点收口 + PermissionError 日志脱敏（发现 4-1/4-2，日志与追溯纪律缝隙）｜来源：20261220 全项目质量审查报告类别 4（merge 整合版 :99-107 / 追踪 :194、:196、:206）
+
+### 一、问题与定性（P3×2）
+
+**发现 4-1（P3）**：`core/audit_sanitizer.py` `AUDIT_SENSITIVE_FIELD_MASKERS` 登记表仅覆盖 `employee_phone` 一个字段，未登记字段原样透传。报告 B 补充 `AuthUser` 存在 `auth_phone` 字段，需确认其是否进入审计快照。
+
+**发现 4-2（P3）**：`core/exception_handler.py:91` `_handle_unhandled_exception` 对 PermissionError 记录 `logger.warning(f"权限错误: {exc}")`，`str(exc)` 落日志与 OC-3/§5.2 脱敏纪律不完全一致（现为固定文案场景，属纪律缝隙）。
+
+### 二、盘点结论（4-1 收口依据）
+
+| 快照来源 | 写入字段 | 含手机号类 PII |
+|---|---|---|
+| `apps/authusermanagement/audit_adapter.py:27-30`（注册） | auth_username, email | 否 |
+| `apps/authusermanagement/audit_adapter.py:46`（登录） | auth_username | 否 |
+| `apps/usermanagement/employee_audit_adapter.py:25-29`（创建） | employee_jobcode, employee_name, employee_status | 否 |
+| `apps/usermanagement/services/employee_service.py:603-631`（更新，动态 present 字段） | 可含 employee_phone | 是（已登记） |
+| 部门/角色/未登记资产/资产/合同付款各适配器 | 编码、名称、状态、金额等 | 否 |
+
+- 全仓唯一快照脱敏消费点：`core/audit_service.py:47-48`（grep 全仓仅此处 + 测试文件）。
+- `AuthUser.auth_phone`（`apps/authusermanagement/models.py:132`）：认证域仅 register/login/logout 三类审计（`services.py:76/:96/:145` 全走 `AuthAuditAdapter`），均不携带该字段；用户更新路径（`services.py:289` 附近）不写审计 → auth_phone 不入任何快照。
+- `email` 属 BF-165 WAI 口径覆盖，非 OC-3 列举项，本批不动。
+- **结论**：MA-19「按需另批」触发条件不成立（auth_phone 不进入任何审计快照），口径维持不变，不做 supersede。预防性登记 auth_phone 属死配置（无消费方），不采纳。
+
+### 三、修复内容（4-2，生产代码 1 文件 + 测试 2 文件 + 文档 2 文件）
+
+① `core/exception_handler.py:91` `logger.warning(f"权限错误: {exc}")` → `logger.warning("权限错误(exception_type=%s)", exception_type(exc))`（`exception_type` 已在 :15 导入，与 :98/:105 同款；响应状态码/message/信封零变化）。② `core/tests/test_log_hygiene.py` `EXC_MSG_ALLOWLIST` 删 `"core/exception_handler.py": 1` 项（5→4 项，sum 两侧同步收敛；新写法经实测不被 `_has_exc_in_message` 三形态命中，无需新登记）。③ `core/tests/test_exception_handler.py` 补 `import logging` + 新增 `test_permission_error_logs_only_exception_type`（caplog 断言 exception_type=PermissionError 在、夹具 secret 原文不在、exc_info None、403 信封不变）。④ `core/audit_sanitizer.py:16` 下补盘点留痕注释（纯注释零行为）。⑤ `core/tests/test_audit_snapshot_masking.py` `TestMaskerRegistryExtensible` 类尾新增 `test_registry_covers_known_pii_fields`（子集断言防误删 employee_phone）。⑥ merge 报告 :101/:194/:196/:206 四处回填处置结论。
+
+### 四、验证（2026-12-20，本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）
+
+**CT-4 先红后绿双直证**：① :91 临时回退 f-string → `test_permission_error_logs_only_exception_type` 红（secret 原文落日志、缺 exception_type 形态）+ `test_message_leak_sites_match_allowlist` 红（core/exception_handler.py 以未登记项出现在 sites）→ 还原 → 双绿（2 passed，代码+清单同步双重直证）。② employee_phone 登记行临时注释 → `test_registry_covers_known_pii_fields` 红（`{'employee_phone'} <= set()`）+ 既有 `test_top_level_phone_masked`/`test_nested_dict_masked` 连带红（3 failed 5 passed）→ 还原 → 全绿（8 passed）。
+
+**定向测试**：`pytest core/tests/test_audit_snapshot_masking.py core/tests/test_exception_handler.py core/tests/test_log_hygiene.py -v` 35 passed。
+
+**门禁组**：`ruff check .` All checks passed + `ruff format --check .` 515 files already formatted + `check_file_length_guard.py` PASS（236 files 最大 489≤500）+ `check_function_length_guard.py` PASS（0 超长函数）+ 账本护栏两道（`check_ledger_consistency.py` PASS + `pytest scripts/tests/test_ledger_consistency.py -q` 7 passed）。
+
+**全量覆盖率**：`pytest --cov=. --cov-fail-under=80` 3096 passed，TOTAL 92.35% ≥ 80%（本地中间量，权威以 CI 为准）。
+
+**编号说明**：登记前重扫 `^## BF-23[0-9]`：标题最大号 BF-237【待决策】（:12130 采购单价）；BF-236 已关闭（:12094，子模块 783b0b2 已推 origin/master）；BF-238~BF-243 全仓零命中，无撞号。暂存前重扫确认 BF-238 仍未被占。
+
+### 五、关联与残余
+
+- **关联**：MA-19（脱敏表维持仅 employee_phone 拍板，本批盘点收口其「按需另批」结论：触发条件不成立）；BF-165（员工手机号 WAI 口径，本批不推翻）；OC-3/§5.2（脱敏纪律，4-2 收口）；CT-4（先红后绿）/CT-7（CI 权威）；DR-1（登记表单点）/DR-4（复用 utils 既有实现）；根级 §1.8 新发现义务。
+- **残余**：无。本批纯纪律收口，零迁移、零模型改动、跨端契约不变、不触发 §1.3 [HALT]。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-20*
