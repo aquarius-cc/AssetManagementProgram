@@ -927,7 +927,7 @@ element-plus:552KB（独立 chunk, 含图标）
 
 ### 四、对抗审查
 
-1. **错误码统一方向**：批量向单条收敛（`ASSET_HAS_OUTASSET`）。`HAS_OUTASSET_RECORDS` 全仓 `*.py` 0 残留；前端 `vue-assetmanagement/src` 两码均 0 命中，`error_code` 仅供 fail_items 且前端不消费（活账本 G-4：无需注册）
+1. **错误码统一方向**：批量向单条收敛（`ASSET_HAS_OUTASSET`）。`HAS_OUTASSET_RECORDS` 全仓 `*.py` 0 残留；前端 `vue-assetmanagement/src` 两码均 0 命中，`error_code` 仅供 fail_items 且前端不消费（活账本 G-4：无需注册）——【2026-12-20 BF-234 订正：「前端不消费」仅对批量 fail_items 面成立；单条 `data.error_code` 透传面已活跃（VERSION_CONFLICT 判别），双出口口径见 BF-234】
 2. **对外可见性**：批量 `fail_items[].error_code` 值与批量出库失败 `error_message` 文案变化属对外数据值变化，非结构变更；响应结构、端点、状态枚举均不变，`api-schema-baseline.json` 无需重导出
 3. **except 范围（本次重点）**：`ensure_asset_visible` 的 try 只包住该调用；`_delete_guarded` 在 try 之外，故 `ASSET_IN_USE`/`ASSET_HAS_OUTASSET`/`HAS_DAMAGED_RECORDS` 原样上抛给 mixin 的 `except AppValidationError`，不被误映射为 NOT_FOUND——由「批量出库失败码统一」用例实证
 4. **BATCH_SIZE 行为等价**：mixin 默认 `DEFAULT_MAX_BATCH_SIZE = core.constants.MAX_BATCH_SIZE = 100`，原手写用同一常量；`BATCH_SIZE_EXCEEDED` 同码、文案同为「单次批量删除不能超过 100 条」
@@ -1365,7 +1365,7 @@ api-schema-baseline.json        → 已重导（M-3），diff 逐字段符合预
 3. **单删正确实现为收敛基底**：`delete_broken_asset`/`delete_lost_asset`/`delete_found_asset`（`asset_lifecycle_mixin.py:239/262/285`）为原子+`select_for_update`+审计的唯一实现，抛 `model.DoesNotExist`，**无 user/RBAC 参数**。
 4. **契约快照风险**：`test_batch_contract_snapshot.py:56/:71` 锁定旧英文文案；`RepairAssetViewSet` 零批量删除测试覆盖。
 5. **前端零依赖**：仅消费 data 键集 + 载荷 `{ids}`，无 message 文案硬编码；`createEntityStore.removeBatch` 做结构校验。
-6. **global handler**：`AppValidationError(error_code=...)` 的 error_code **不暴露**响应体（`core/tests/test_exception_handler.py:33-38`），400 语义安全。
+6. **global handler**：`AppValidationError(error_code=...)` 的 error_code **不暴露**响应体（`core/tests/test_exception_handler.py:33-38`），400 语义安全。——【2026-12-20 BF-234 订正：本条「不暴露响应体」已失效——BF-030 #41 落地单条 `data.error_code` 透传（`exception_handler.py:64-71`），且其引证的旧 not-exposed 断言 `test_exception_handler.py:33-38` 已被 BF-030 删除（现文件无该断言）；现行口径见 BF-234】
 
 ### 二、修复方案（2026-09-20，用户拍板①中文统一文案 ②repair 一并收敛）
 
@@ -1725,7 +1725,7 @@ manage.py check                → no issues ✅
 
 ### 三、遗留与关联事项（观察登记）
 
-- #41 单条 `data.error_code` 为新增加法字段，处置 = 台账观察项，零代码动作（2026-09-23 复核更正引证：前端源码在本仓可验证——`vue-assetmanagement/src` 中 error_code 仅出现于 batch fail_items 类型/测试夹具 `common.ts:40-48`、`entityStoreTypes.ts:77`、`AssetBatchImport.spec.ts:158`，单条零消费成立；G-4 仅声明于 AGENTS.md:100 与账本 687 行，`scripts/check_duplicate_invariants.py` 无 G-4 实现函数；schema 实测零漂移——当前 spectacular 导出与 `api-schema-baseline.json` 均不含 error_code，运行时注入不进 OpenAPI schema）；后续前端做精细化错误提示时可按 error_code 分支。
+- #41 单条 `data.error_code` 为新增加法字段，处置 = 台账观察项，零代码动作（2026-09-23 复核更正引证：前端源码在本仓可验证——`vue-assetmanagement/src` 中 error_code 仅出现于 batch fail_items 类型/测试夹具 `common.ts:40-48`、`entityStoreTypes.ts:77`、`AssetBatchImport.spec.ts:158`，单条零消费成立；G-4 仅声明于 AGENTS.md:100 与账本 687 行，`scripts/check_duplicate_invariants.py` 无 G-4 实现函数；schema 实测零漂移——当前 spectacular 导出与 `api-schema-baseline.json` 均不含 error_code，运行时注入不进 OpenAPI schema）；后续前端做精细化错误提示时可按 error_code 分支。——【2026-12-20 BF-234 订正：「后续可按 error_code 分支」已发生——前端 `assetUpdateMerge.ts:92` 判别 `VERSION_CONFLICT` 驱动 `AssetForm.vue:457` 乐观锁合并弹窗即其实现；「单条零消费成立」半句已失准，双出口口径见 BF-234】
 - `_export_mixin.py:90-91` mypy 错误为存量（`for col in ws.columns` 变量遮蔽）——**2026-09-23 已修复**：`:72/:80` 枚举循环改 `column_idx, col_config`、`:89` 列宽循环改 `column_cells`，消除 `int` 遮蔽；`mypy apps/assetmanagement/views/_export_mixin.py` 由 2 错误归零（全仓 20 errors/8 files → 18/7，零新增）、`ruff` 0、`test_export_excel.py` 4 passed。
 - 无迁移变更（CT-6 N/A）；根 envelope 未变，api-schema-baseline.json 无需重导出；前端零改动；无 `[HALT]`。
 
@@ -9469,7 +9469,7 @@ M-24/AUD-25 定位准确，一行根因（读改写非原子）无偏移；修�
 ### 六、遗留与关联事项
 
 - **[按计划] P3 余 11 项**：M-27~M-39（除本批三项）按批次 BE-2(BF-140) → FE-1(BF-141) → BE-3(BF-142) → FE-2(BF-143) → BE-4(BF-144) 推进。
-- **[G-4 留痕]** `DUPLICATE_DEPARTMENT_NAME` / `DUPLICATE_ASSET_TYPE_NAME` 为服务层 error_code，仅供批量 `fail_items` 日志、前端零消费——按 2026-10-13 G-4 定案**无需注册**，本条即为账本留痕。
+- **[G-4 留痕]** `DUPLICATE_DEPARTMENT_NAME` / `DUPLICATE_ASSET_TYPE_NAME` 为服务层 error_code，仅供批量 `fail_items` 日志、前端零消费——按 2026-10-13 G-4 定案**无需注册**，本条即为账本留痕。——【2026-12-20 BF-234 订正：留痕中「前端零消费」半句已失准（单条 `data.error_code` 透传面活跃），「无需注册」结论不变；双出口口径见 BF-234 与根级 AGENTS.md v3.8.2】
 - **[踩坑留痕]** 薄包装首版用裸 `raise`，独立调用（单测直调）抛 `RuntimeError: No active exception to reraise`（实测命中）→ 改 `raise exc` 并以单测直调锚定。裸 `raise` 仅在 except 块内合法，跨函数传播不可用。
 - **[关注] BR-6 接近上限**：`asset_view.py` 488/500（M-33 增 8 行后）——后续修改该文件须留意 500 红线（LT-3 以护栏 `--print` 为准）。
 - **[口径说明]** PG-only 真并发 2 用例在 `--ds=config.settings.test`（SQLite，CI 变异测试同口径）skipif 跳过；CI 为 postgres:16 实际执行，本地 PG 默认口径亦 31 passed 0 skipped 实证。
@@ -12059,3 +12059,17 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **验证（2026-12-19，本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7；CT-7 版本对齐 requirements/dev.txt：pytest 9.1.1 / pytest-django 4.12.0 / pytest-cov 7.1.0 / ruff 0.17.1 / mypy 2.1.0 / django-stubs 6.1.0 / Django 6.0.8 / psycopg 3.3.4）**：CT-4 先红后绿直证——修复前 `test_probe_select1_runs_inside_atomic_block` 红（`in_atomic_block=[False]`，autocommit 下 SELECT 1 不在任何事务内，缺口直证）→ 修复后绿（`1 passed`）。七项门禁（串行，pytest 不并发·教训④）：① 账本三 rg 锚全在案——statement_timeout 恰 2 命中（health_probe.py:31 注释 + :41 执行行，:1508 锚不失效）/ compose urlopen timeout=3 恰 1 / production.py:115-117 REDIS_URL fail-closed；② `check_deploy_invariants.py` [PASS]（含规则⑤ urlopen timeout）+ `pytest ../scripts/tests -q` **252 passed**（含新增 test_health_probe_ast_guard.py 五用例：四档夹具 + 真仓绿锚；P-2 长度断言纳管新模块 health_probe_ast.py）；③ 定向 `pytest core/tests/test_health_ready.py -q` **20 passed 0 error**（干净测试库重建；含红测转绿 + PG 语义双断言 + AST 三用例 + 既有 16 用例零回归）；④ `ruff check .` All checks passed + `ruff format --check .` 513 files already formatted + `mypy . --strict` **243 files 0 errors**；⑤ 全量 `pytest --cov=. --cov-fail-under=80 -q` → **3046 passed / 总覆盖率 92.33% ≥ 80**（exit 0，18m22s；本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-2/CT-7）；⑥ `makemigrations --check --dry-run` → **No changes detected**（零迁移，CT-6 不适用；本批零端点变更，schema 免重导）；⑦ `check_file_length_guard.py --print` exit=0，health_probe.py **44 逻辑行** ≤500（DR-5；test_health_ready.py 在 BR-6 域外，规模按 DR-5 自律目标 ~430 物理 / ~325 逻辑行中间量，LT-2 纪律不作结论）。
 - **关联**：complete-patterns.md **D-13**（唯一事实源，功能性缺口追记段）；D-13 子项②③ 已闭合无需改动（compose:56/Dockerfile:53 timeout=3 + 规则⑤护栏 + production.py:115-117 fail-closed）；48d9aaf（原收口提交，本条为其作用域缺口补全）；CT-4（先红后绿）/CT-5/CT-7（CI 权威）；DR-1（AST 判定单实现 + spy helper 模块级共享）/DR-5（规模自律）；LT-2/LT-3（行数口径纪律）；根级 §1.8 新发现义务；backend-business-rules.md §5.2（:389 约束登记 + v1.33）。
 - **登记人**：AtomCode ｜ 状态：【已关闭】，2026-12-19
+
+## BF-234【已关闭】G-4 error_code 口径订正：规范/账本「前端零消费」与实现（exception_handler 透传 + 前端消费 VERSION_CONFLICT）冲突，选 A 以实现为准订正（四文档 + 测试补强，零生产代码）｜来源：20261220 全项目质量审查报告发现 5-1（P2 类别 5）
+
+- **编号说明**：登记前重扫 `^## BF-234`（docs/ 118 文件标题级零命中），活账本最大号 BF-233（:12048，已关闭），BF-234 零命中，无撞号。
+- **状态**：✅ 已关闭（2026-12-20，CT-4 先红后绿 + 门禁组实测）｜ 登记日期：2026-12-20 ｜ 唯一事实源：根级 AGENTS.md §1.8 :106 双出口口径 + complete-patterns.md G-4 附表行（本条为活账本侧镜像登记，订正全文/消费面坐标以 G-4 现行条文为准，DR-1 防双源漂移）。
+- **判定**：文档记载与代码现状脱节——规范/账本七处记载「服务层 error_code 仅供批量 fail_items 日志、前端零消费」，与实现冲突：① 后端 `core/exception_handler.py:64-71` 显式把业务 `error_code` 透传进单条错误响应 `data`（BF-030 #41 落地）；② 前端 `vue-assetmanagement/src/components/componentsdetails/detils/assetUpdateMerge.ts:92-95` 消费 `data.error_code === 'VERSION_CONFLICT'` 做版本冲突判别，驱动 `AssetForm.vue:457-458` 乐观锁合并弹窗（专属 409 分支先于通用 409）；③ 后端源 `apps/assetmanagement/services/asset_service.py:266-269` CAS 失败抛 `ResourceConflictError(error_code="VERSION_CONFLICT")`。影响：未来有人按旧文档「前端不消费」清理透传会打断并发编辑功能（静默失效），且后端数十处 `body["data"]["error_code"]` 契约断言转红。
+- **时点澄清（防误读）**：v1.7 ④「不进入单条错误响应体、前端不消费」成文时（2026-08-17 修正）**属实**——彼时服务层 error_code 确实仅用于批量 fail_items；BF-030 #41（发现 2026-09-17、关闭 2026-09-21）落地单条透传后该半句**才失效**。本条为追认订正，非「文档自始错误」。
+- **处置（§5.2 人工拍板）**：选 A「以实现为准订正规范与账本，不收敛实现」——删除透传（选项 B）会同时打断三条已落地契约链（AssetForm 乐观锁弹窗 / assetUpdateMerge 判别 / 后端契约断言），且属对外响应格式变更触发 §1.3 [HALT] + §3 跨端契约同步，而 #41 是用户已批准的行为修复；选 A 零代码行为变更、零迁移、零 schema 漂移。补充拍板：① 前端仓零改动（assetUpdateMerge.ts 注释不补坐标，契约链单向可溯已足够）；② 历史指针一律行内追加（避免 12k 行账本与大段历史坐标漂移）；③ BugBackLog20261010.md:107 加行内指针；④ 维持「仅新增 1 个 handler 级测试」最小改动范围（不补 API 级集成断言，现有 Service/handler/前端 spec 三段覆盖已闭合）。
+- **消费面登记（防误清理核心）**：`data.error_code` 响应体字段 ↔ 后端透传 `exception_handler.py:66-71` ↔ 前端判别 `assetUpdateMerge.ts:92-95` / 分支 `AssetForm.vue:457` ↔ 测试锚四组（后端 `test_exception_handler.py:34-51` 两例 + 本批新增契约锁例；前端 `assetUpdateMerge.spec.ts:88-100` + `AssetForm.spec.ts:485-603`）。**禁止以「前端零消费」为由删除透传**。
+- **修复内容（纯文档批 + 1 测试补强，零生产代码）**：① 根级 AGENTS.md v3.8.1→v3.8.2（:2 头部 / :106 G-4 双出口整段替换 / :355 v3.7.1 行内指针 / §10 :345 前新增 v3.8.2 日志）；② backend-business-rules.md v1.33→v1.34（:4/:7/:392 三点同步 / §六顶部 v1.34 追认订正含准确时点 + :417→:418 顺移登记 / v1.7 :417 行内指针）；③ complete-patterns.md v2.9.93→v2.9.94（:2 版本 / :1655 G-4 附表行整行替换 / :1664 后订正段 / A-21 :151 与 C-3 :887 行内指针 / 变更记录顶部 v2.9.94 条目）；④ 本活账本 BF-234 新条目 + :930/:1368/:1728/:9472 四处行内指针；⑤ BugBackLog20261010.md:107 行内指针；⑥ 两份 20261220 审查报告发现 5-1 处置结论追加；⑦ 后端子模块 `core/tests/test_exception_handler.py` 新增 `test_resource_conflict_version_error_code_exposed_in_data` 契约锁用例 + `test_b5_baseline_snapshot.py:84` docstring 限定批量面。历史原文一律保留（加法口径不回写），指针采用行内追加（零锚点漂移）。
+- **BF-030 #41 翻牌**：:1728「后续前端做精细化错误提示时可按 error_code 分支」之「后续」**已发生**——VERSION_CONFLICT 判别即其实现；:1713 #41 透传实现为用户已批准行为修复，原样保留不动。:1368 引证的旧 not-exposed 断言 `test_exception_handler.py:33-38` 已被 BF-030 删除（现文件无该断言）。
+- **验证（2026-12-20，本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）**：CT-4 先红后绿直证——临时禁用 `exception_handler.py:66-71` → `test_exception_handler.py` 3 failed（新例 + 既有 :34/:44 两例）→ 恢复 + `git diff --exit-code -- core/exception_handler.py` 确认生产文件零残留 → 15 passed。定向 pytest：handler + version_lock 25 passed / view_api + hard_disk_sn_api 58 passed / b5_baseline 8 passed。门禁组：`mypy . --strict` 243 文件 0 错 + `ruff check .` All checks passed + `ruff format --check .` 513 文件全过（本批两测试文件定向 format，生产文件 exception_handler.py 行尾污染已修复回纯 CRLF 零改动）+ C90 All checks passed + `check_duplicate_invariants.py` PASS + `check_file_length_guard.py --print` exit 0 + 根目录 `pytest scripts/tests/test_ledger_consistency.py -q` 7 passed + `spectacular --validate` exit 0 + `makemigrations --dry-run` No changes detected。零漂移逐字节比对以 CI api-schema-check 为权威（本批零端点变更，schema 免重导）。全量 pytest --cov 交 CI 收口（本批后端仅触碰测试文件，沿 B-47 验证收窄先例）。
+- **关联/遗留（后续小项，本批不夹带）**：① `core/exceptions.py` 三处 docstring 旧口径「支持通过 error_code 参数携带业务错误码,供批量操作使用。」（:25 AppValidationError / :79 BusinessLogicError / :100 ResourceConflictError）未提单条透传面，与其自身配套示例自相矛盾——:32/:83/:104 示例本身就是单条调用 error_code 的用法（如 `raise ResourceConflictError(detail='资产被其他用户锁定', error_code='ASSET_LOCKED'`）；后续订正只需删改「供批量操作使用」限定语，示例无需动（属生产代码 docstring，违反本批零生产代码边界，另立小项）。② G-4「无需注册」定性结论不变（两套体系仍不合并、不进入响应根 code 字段），本条仅订正「前端零消费」半句。关联：G-4 定案（AGENTS.md §1.8 / complete-patterns :1655）；BF-030 #41（透传落地，:1713）；B-47（规范缺口收口先例）；CT-4（先红后绿）/CT-7（CI 权威）；根级 §1.8 新发现义务；backend-business-rules.md §六 v1.34。
+- **登记人**：AtomCode ｜ 状态：【已关闭】，2026-12-20

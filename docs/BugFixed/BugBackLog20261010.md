@@ -104,7 +104,7 @@
 ### P2-4 G-4 护栏未实现（F-P3-3）【已关闭 2026-10-13】
 - **证据**：本轮 rg 实测 `scripts/check_duplicate_invariants.py` 仅含 `check_g1_closed_patterns_absent` / `check_g2_operation_log_single_impl` / `check_g3_frontend_single_source` / `check_g5_no_shadow_modules`——**无 G-4**（error_code 注册提示）。
 - **漂移**：根级 §1.8 声称「沙盒期内 G-1~G-3、G-5 阻断、G-4 仅报告」，与实现不符。
-- **修复**：~~补 G-4 实现（报告模式）或在脚本头部显式注明「G-4 为人工执行项」。~~ **按第三选项关闭（2026-10-13，经 §5.2 人工审批）**：不补实现，改根级 AGENTS.md §1.8 定性——G-4（error_code 注册）已定案无需注册（服务层 `error_code` 仅供批量 `fail_items` 日志、前端零消费，账本 `:1700` 留痕），属语义级定性检查，护栏不实现自动化；§1.8 守护枚举改为 G-1~G-3、G-5，「阻断」主语锚定该四条。AGENTS.md 升 v3.7.1 + changelog；`complete-patterns.md:971` 脚注同步补注「未自动化，账本 `:1700` 留痕」。依据链：账本 `:911`（「G-4：无需注册」）+ `:1700`（「无 G-4 实现函数」2026-09-23 已留痕）+ `complete-patterns.md:966/:971`（定案定义与脚注）+ 自测套件 `test_duplicate_invariants.py` 仅测 g1/2/3/5（与「无实现」一致）。
+- **修复**：~~补 G-4 实现（报告模式）或在脚本头部显式注明「G-4 为人工执行项」。~~ **按第三选项关闭（2026-10-13，经 §5.2 人工审批）**：不补实现，改根级 AGENTS.md §1.8 定性——G-4（error_code 注册）已定案无需注册（服务层 `error_code` 仅供批量 `fail_items` 日志、前端零消费，账本 `:1700` 留痕），属语义级定性检查，护栏不实现自动化；§1.8 守护枚举改为 G-1~G-3、G-5，「阻断」主语锚定该四条。AGENTS.md 升 v3.7.1 + changelog；`complete-patterns.md:971` 脚注同步补注「未自动化，账本 `:1700` 留痕」。依据链：账本 `:911`（「G-4：无需注册」）+ `:1700`（「无 G-4 实现函数」2026-09-23 已留痕）+ `complete-patterns.md:966/:971`（定案定义与脚注）+ 自测套件 `test_duplicate_invariants.py` 仅测 g1/2/3/5（与「无实现」一致）。——【2026-12-20 BF-234 订正：本条「前端零消费」表述已失准——BF-030 #41 落地单条 `data.error_code` 透传后该面为活跃消费面（VERSION_CONFLICT 判别）；「无需注册」结论不变，双出口口径见 Bug修复活账本.md BF-234 与根级 AGENTS.md v3.8.2】
 
 ### P2-5 跨部门部门可见性未评估（BF-048 遗留，条目未建）【已关闭 2026-10-13】
 - **证据**：BF-048 第三节「`get_department_by_jobcode` 返回部门而非员工档案，跨部门部门可见性未评估，另立条目跟进」——账本未见对应新条目。
