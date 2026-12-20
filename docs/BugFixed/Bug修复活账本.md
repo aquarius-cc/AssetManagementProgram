@@ -10556,6 +10556,7 @@ merge-audit 指出：员工手机号明文返回所有已登录用户——列�
 - 审计行：merge-audit-20261029 批次2 M-03（WAI 关闭留痕）；
 - 若未来立项隐私口径：必须同步改造 list / detail / search 三处 + 通讯录检索产品侧替代方案，缺一即被绕过；
 - 导出侧现状即不含 phone（`employee_view.py:85` 最小化 PII 外泄面），无需处理。
+- **2026-12-20 复核**：威胁模型 §3.2/§3.3 已对齐（`07-安全威胁模型.md` :52 employee_phone 行改 WAI 例外登记、:62 前端行加注、:54-55 扫码行订正为 6 字段白名单实态）。BF-165 仍有效，分支 A 落地。
 
 *登记人：atomcode ｜ 状态：【WAI 关闭】（业务确认口径明文 + 三锚点：注释×2 + 绊线测试×1），2026-10-29*
 
@@ -12079,11 +12080,84 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **编号说明**：登记前重扫 `^## BF-235`（活账本最大号 BF-234，:12063），BF-235 零命中，无撞号。
 - **状态**：✅ 已关闭（2026-12-20，先红后绿 + 门禁组实测）｜ 登记日期：2026-12-20 ｜ 唯一事实源：backend-business-rules.md v1.35 业务约束第 9 条（本条为活账本侧镜像登记，上限口径/豁免路径/残余语义以第 9 条为准，DR-1 防双源漂移）。
 - **判定**：① 发现 3-1（P2）——`add_payment_record` 仅校验 `amount <= 0`（`contract_service.py:252-253`），未校验 Σ 已付 ≤ 合同金额；`calculate_amount_unpaid` 直接减（`payment_record.py:81-83`），超付时 `amount_unpaid` 落负，属金额一致性缺口。② 发现 3-2（P2 待确认→已收口）——序列化器 `DecimalField(12,2)` 已拦截 HTTP 面（单条端点 `contract_view.py:311` 复用 `ContractBatchPaymentRecordItemSerializer`、批量/期初序列化器均 12,2），服务层量化为纵深防御（程序化调用保护），HTTP 不可复现。
-- **修复内容（生产代码 4 文件 + 测试 2 文件 + 文档 3 文件）**：① `utils/payment_record.py` 新增共享 `quantize_amount`（ROUND_HALF_UP 2 位，:47 原内联量化改用，DR-1）；② `services/payment_record.py` 新增 `get_payment_ceiling` 单一实现（结算三态取 `settlemented_price`，否则 `contract_amount`，None 不设上限）、`calculate_amount_unpaid` 改为委托、`build_payment_entry` :43 `str(quantize_amount(amount))` 统一 JSON 金额精度；③ `services/contract_payment_guard.py` 新建（DR-5 行数余量拆分，`contract_service.py` 逻辑行 483→504 超限触发预案）、`validate_payment_ceiling` 独立函数（重算后比对 `amount_paid > ceiling` 抛 `PAYMENT_EXCEEDS_CEILING`）；④ `contract_service.py` 接线 `add_payment_record` :266 后 / `create_contract` :188 后各 1 行、`add_payment_record` 入口 `quantize_amount` 先于 `<=0` 判断；⑤ `tests/test_contract_payment_ceiling.py` 新建 12 用例（上限口径/边界/批量隔离/期初回滚/软删腾额度/quantize 边界/单条端点双出口契约锁）、`test_contract_service.py:111` 断言 `"0.1"`→`"0.10"`（决策②，量化后与 HTTP 层形态一致）；⑥ `backend-business-rules.md` v1.34→v1.35（版本三点同步 + §3 业务约束第 9 条成文：上限口径/豁免路径/残余语义/量化口径/批量隔离/契约用例）；⑦ 两份 20261220 审查报告追记处置结论（merge 版发现 3-1/3-2 + 优先清单 :187/:190、单报告版类别 3 追记，原文不回写）。
+- **修复内容（生产代码 4 文件 + 测试 3 文件 + 文档 3 文件）**：① `utils/payment_record.py` 新增共享 `quantize_amount`（ROUND_HALF_UP 2 位，:47 原内联量化改用，DR-1）；② `services/payment_record.py` 新增 `get_payment_ceiling` 单一实现（结算三态取 `settlemented_price`，否则 `contract_amount`，None 不设上限）、`calculate_amount_unpaid` 改为委托、`build_payment_entry` :43 `str(quantize_amount(amount))` 统一 JSON 金额精度；③ `services/contract_payment_guard.py` 新建（DR-5 行数余量拆分，`contract_service.py` 逻辑行 483→504 超限触发预案）、`validate_payment_ceiling` 独立函数（重算后比对 `amount_paid > ceiling` 抛 `PAYMENT_EXCEEDS_CEILING`）；④ `contract_service.py` 接线 `add_payment_record` :266 后 / `create_contract` :188 后各 1 行、`add_payment_record` 入口 `quantize_amount` 先于 `<=0` 判断；⑤ `tests/test_contract_payment_ceiling.py` 新建 12 用例（上限口径/边界/批量隔离/期初回滚/软删腾额度/quantize 边界/单条端点双出口契约锁）、`test_contract_service.py:111` 断言 `"0.1"`→`"0.10"`（决策②，量化后与 HTTP 层形态一致）、`test_payment_record_builder.py:45-46` 断言 `"100.005"`→`"100.01"`（决策⑤，build_payment_entry 量化形态统一）；⑥ `backend-business-rules.md` v1.34→v1.35（版本三点同步 + §3 业务约束第 9 条成文：上限口径/豁免路径/残余语义/量化口径/批量隔离/契约用例）；⑦ 两份 20261220 审查报告追记处置结论（merge 版发现 3-1/3-2 + 优先清单 :187/:190、单报告版类别 3 追记，原文不回写）。
 - **决策固化（5 项）**：① `contract_amount=None` → 放行并登记口径（无上限跳过校验，`amount_unpaid` 可为负，数据质量指引要求录入合同金额）；② 存量断言 `"0.1"`→`"0.10"`（:108 `Decimal("0.3")` 累加断言不动）；③ 舍入统一 ROUND_HALF_UP + 共享 `quantize_amount` 落 `utils/payment_record.py`（先例 :47）；④ error_code 按 v3.8.2 双出口口径（出口①批量 `fail_items`、出口②单条 `data.error_code` 透传，信封根 code 不变，G-4「无需注册」结论不变）；⑤ `_build_payment_entry` 顺带量化统一期初 JSON 金额精度（存量输出 `"3000.00"`/`"10000.00"` 不变）。
 - **豁免路径（刻意不校验，登记）**：`update_settlement_status` / `recalculate_amounts_for_update` / 编辑直写 `contract_amount`——结算价或合同金额下调至低于已付属合法场景（调减/退款），此时 `amount_unpaid` 转负为合法残余，不拦截。
 - **残余语义登记（v1.35 第 9 条内）**：① `contract_amount=None` 时付款不受上限约束，`amount_unpaid` 可为负（若产品收紧为「无金额禁付」须另批业务确认）；② 结算价/合同金额下调致 `amount_unpaid` 转负同上；③ `{"payments": null}`（发现 3-3）不动（KNOWN 注释 :53-54，本批新增代码只读 `amount_paid` 天然免疫）。
-- **验证（2026-12-20，本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）**：CT-4 先红后绿——步骤 3 量化改动后 `test_contract_service.py:111` 红（`'0.10' != '0.1'`）→ 决策②修正断言转绿。定向 pytest：`test_contract_payment_ceiling.py` 12 passed / `test_contract_service.py` + `test_contract_payment_lock_and_settlement.py` + `test_payment_record_parser.py` 74 passed / `test_contract_view_api.py` 付款端点既有用例零回归。门禁组：`check_file_length_guard.py --print` contract_service 486 行 / contract_payment_guard 21 行 / payment_record 69 行 / utils 44 行均 ≤500（DR-5）；`ruff check .` + `ruff format --check .` 待步骤 6 全量收口；`mypy . --strict` 待步骤 6；`makemigrations --dry-run` 零迁移待步骤 6；mutmut ≥80% 待步骤 6。全量 pytest --cov 交 CI 收口（本批生产代码 4 文件 + 测试 2 文件，沿 B-47 验证收窄先例）。
+- **验证（2026-12-20，本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）**：CT-4 先红后绿——步骤 3 量化改动后 `test_contract_service.py:111` 红（`'0.10' != '0.1'`）→ 决策②修正断言转绿。定向 pytest：`test_contract_payment_ceiling.py` 12 passed / `test_contract_service.py` + `test_contract_payment_lock_and_settlement.py` + `test_payment_record_parser.py` 74 passed / `test_contract_view_api.py` 付款端点既有用例零回归。门禁组：`check_file_length_guard.py --print` contract_service 486 行 / contract_payment_guard 21 行 / payment_record 69 行 / utils 44 行均 ≤500（DR-5）；`ruff check .` + `ruff format --check .` 待步骤 6 全量收口；`mypy . --strict` 待步骤 6；`makemigrations --dry-run` 零迁移待步骤 6；mutmut ≥80% 待步骤 6。全量 pytest --cov 交 CI 收口（本批生产代码 4 文件 + 测试 3 文件，沿 B-47 验证收窄先例）。
 - **PR 标注（五项）**：① 超付从允许转拒绝（唯一对外行为差异）；② 存量断言 1 处 `"0.1"`→`"0.10"`（决策②）；③ 3-2 为服务层兜底、API 层已量化（HTTP 不可复现）；④ error_code 双出口口径、信封根 code 不变（决策④）；⑤ `_build_payment_entry` 量化为形态统一、存量输出不变（决策⑤）。
 - **关联**：BF-234（error_code 双出口口径，本批 `PAYMENT_EXCEEDS_CEILING` 经其透传机制）；BF-092/I-4（`get_contract_for_update` 行锁，本批校验在锁内无 TOCTOU）；BF-053（`_recalc_paid_amounts` 单一实现，本批委托 `get_payment_ceiling`）；BF-054（`build_payment_entry` 共用构造函数，本批 :43 量化）；B-47（DR-5 行数余量拆分先例，本批 `contract_payment_guard.py` 拆出）；CT-4（先红后绿）/CT-7（CI 权威）；DR-1（`get_payment_ceiling`/`quantize_amount` 单一实现）；根级 §1.8 新发现义务；backend-business-rules.md v1.35 §3 第 9 条。
 - **登记人**：AtomCode ｜ 状态：【已关闭】，2026-12-20
+
+---
+
+## BF-236【已关闭】未登记资产导出权限局部收窄——auditor 403（发现 1-2 收口，权限声明面与 §4.5 对齐）｜来源：20261220 全项目质量审查报告类别 1（merge 整合版 :27 / 单报告版 :16）
+
+### 一、问题与定性（P3，权限声明面缝隙）
+
+**发现 1-2（P3）**：未登记资产导出端点（`export_excel`）的权限面与 §4.5 矩阵「auditor 查看 ❌」存在表述缝隙。数据面已兜底（`selectors.py:148-149` auditor/regular → `queryset.none()`，导出得到空集），无实际泄露，但权限声明面（`core/permissions.py:256-257` 公共 resolve 中 export_excel 短路返回 `CanExportExcel` 四角色含 auditor）优先于 `action_overrides`，导致 auditor 可触达导出端点（200 空集而非 403），与矩阵「❌」语义不符。
+
+**根因**：`resolve_viewset_permissions` 中 `export_excel` 短路（:256-257）先于 `action_overrides` 判定，`UnregisteredAssetViewSet._ACTION_PERMISSION_OVERRIDES` 未声明 export_excel，故 auditor 经 `CanExportExcel`（:195-201 四角色）放行。
+
+### 二、修复内容（生产代码 1 文件 + 测试 1 文件 + 文档 3 文件）
+
+① **后端局部收窄**：`apps/unregisteredasset/views.py:141` get_permissions 头部加 `export_excel` 局部分支返回 `[IsAssetAdminOrAbove()]`（三角色：system_admin/dept_manager/asset_admin），与 list/retrieve 同门槛。注释登记 BF-236/1-2 + 对齐 `contract_view.py:86-87` OP-04 先例（同型「公共 resolve 短路致导出绕过」局部覆写）。**公共 `resolve_viewset_permissions` 优先级不动**——改公共波及全仓 11 个导出端点，收益低于回归风险，仅局部收口本端点（范围外记录，不修）。
+
+② **测试补强**：`apps/unregisteredasset/tests/test_p2_04_export.py` 新增 2 例——`test_export_auditor_403`（手动组装请求绕开 `_export_first_column` 内嵌 200 断言）+ `test_export_asset_admin_200_with_rows`（部门过滤保证可见，防过度收窄）。先红后绿：补丁前 auditor 200（红）→ 补丁后 403（绿）；asset_admin 补丁前后均绿（回归护栏）。
+
+③ **文档同步**：`backend-business-rules.md` v1.35→v1.36（版本三点同步 + §4.5 角色×动作表 :255 后新增「导出（export_excel）」行：system_admin/dept_manager/asset_admin ✅、regular_user ❌、auditor ❌）；`07-安全威胁模型.md` 无涉（纯权限收口不改 PII 口径）；`complete-patterns.md` A-76 登记（v2.9.94→v2.9.95）。
+
+### 三、验证（2026-12-20，本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）
+
+**CT-4 先红后绿**：补丁前 auditor 例 200（红）→ 补丁后 403（绿）；asset_admin 例补丁前后均 200（绿，回归护栏）。
+
+**模块全量回归**：`apps/unregisteredasset/tests/` 191 passed（275s），含既有 system_admin/regular 导出例 + 新增 auditor/asset_admin 例，零回归。
+
+**门禁组**：`ruff check .` + `ruff format --check .`（515 文件格式一致）；`mypy . --strict`（244 文件 0 错）；`check_function_length_guard.py`（BR-4 PASS）；`check_file_length_guard.py`（BR-6 PASS，最大 489 行 ≤500）；`check_duplicate_invariants.py`（G-1~G-9 PASS）；`spectacular --validate` 语义零漂移（4 处 JSON key 顺序差异，符合 A-75 先例）。
+
+**子模块提交**：`783b0b2`（fix(unregisteredasset): BF-236 export_excel 局部收窄——auditor 403）已推远端。
+
+### 四、关联与残余
+
+- **关联**：BF-165（员工手机号口径，本批威胁模型 §3.2/§3.3 对齐其 WAI 结论）；BF-237（采购单价可见性，待产品拍板）；contract_view.py:86-87（OP-04 局部覆写先例）；CT-4（先红后绿）/CT-7（CI 权威）；backend-business-rules.md v1.36 §4.5 导出行；根级 AGENTS.md v3.8.4；complete-patterns.md A-76。
+- **范围外记录（不修）**：公共 `resolve_viewset_permissions` export_excel 短路（core/permissions.py:256-257）波及全仓 11 个导出端点，改公共优先级收益低于回归风险，仅局部收口本端点。若未来全仓统一收紧导出权限（如移除 auditor），须重评公共短路逻辑 + 全量导出端点回归测试，另立批次。
+- **残余**：无。本批纯权限声明面对齐，数据面 none() 兜底原样保留（纵深防御），零跨端契约变更、零迁移。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-20*
+
+---
+
+## BF-237【待决策】登录用户列表接口向 regular_user 全量透出采购单价（发现 1-3，字段级权限缺口）｜来源：20261220 全项目质量审查报告类别 1（merge 整合版 :32，单报告版无此发现）
+
+### 一、问题与定性（P2，[待确认] 规范-实现差距）
+
+**发现 1-3（P2，[待确认]）**：登录用户列表接口（`AssetListSerializer`）与详情接口（`AssetDetailSerializer`）向 `regular_user` 全量透出采购单价（`asset_purchase_price`），而威胁模型 §3.2 :51 要求「非管理员角色返回 "****"」、§3.3 :61 要求前端非授权用户显示 "****"。权限矩阵 §4.2 :178 给 regular_user 列表/详情读权限，但矩阵未定义「价格」这一字段级权限，故无权威口径可依。
+
+**现状五处明文**：① `asset_crud_serializers.py:91` AssetListSerializer fields 含 `asset_purchase_price`；② `:137` AssetDetailSerializer 同；③ `asset_view.py:92` 导出列直接读模型字段（不走序列化器，改序列化器会被导出 bypass）；④ 前端 `useAssetListConfig.ts:195` 列表列明文；⑤ `AssetContentDetails.vue:308` 详情列明文。
+
+**对照**：公开扫码 `public_scan_view.py:29` 明确将价格列为「禁暴露」字段（6 字段白名单不含价格），§4.6 :278 声明遮罩方案已废弃（遮罩仍属暴露，直接不返回）。
+
+### 二、收敛预案（分支 B 启用时，需产品先拍板「最小可见角色」）
+
+**后端**：① `asset_crud_serializers.py` 两个序列化器（list/detail）新增 `__init__` 按角色剔除 `asset_purchase_price`，复用 `core.permissions.is_system_admin` 单源判定（仿 M-22 ip_address 模式 :427-435：序列化器 `__init__` 中 `self.fields.pop(...`，schema 生成期无 request 时保留字段，属「过声明」登记）；② **必查旁路**：`asset_view.py:92` 导出列直接读模型字段，不走序列化器——只改序列化器会被导出 bypass，必须同步按角色过滤 export_columns。
+
+**前端**：③ `useAssetListConfig.ts:195`（列表+导出列）、`AssetContentDetails.vue:308`（详情列）按角色隐藏（复用 `usePermission().isAdmin` 或等价判定）。
+
+**schema**：④ `asset_purchase_price` 若从响应字段移除，须重导 `api-schema-baseline.json`（§3 契约基线纪律）。
+
+**不推荐 C（掩码 ****）**：§4.6 backend-business-rules.md:278 已明确「遮罩仍属暴露，直接不返回」，掩码方案在本项目已被废弃。
+
+### 三、分支决策（[待确认] / §1.3 [HALT]——改响应格式属红线，必须先审批）
+
+**推荐 A（维持明文）**：产品认定单价为内部非敏感数据（类似手机号 BF-165 逻辑）→ 只改威胁模型 §3.2/§3.3 价格行，登记为「项目口径：单价对全部登录用户可见」，零代码。
+
+**备选 B（收敛）**：产品确认「仅资产管理员及以上可见」→ 按上述边界跨模块实施，分后端/前端两批。复用 M-22 ip_address 模式。
+
+**警示**：1-3 完全没有拍板记录，**禁止默认选「收敛」**——无产品签字擅自改响应格式踩 §1.3 [HALT] 红线。
+
+### 四、关联与残余
+
+- **关联**：BF-165（员工手机号口径，类似「业务拍板维持现状」先例）；M-22 ip_address（序列化器按角色剔除模式，本批若启用分支 B 复用）；§4.2 :178 权限矩阵（regular_user 读权限，但无字段级定义）；威胁模型 §3.2 :51 / §3.3 :61（旧口径「****」与本实现冲突）；§4.6 :278（遮罩废弃口径）；根级 §1.3 [HALT]（改响应格式红线）。
+- **残余**：本条目为【待确认】状态，待产品拍板后另立批次落地。若选 A 则零代码、只改威胁模型；若选 B 则跨模块（后端序列化器×2 + 导出列 + 前端×2 + schema 重导），需 §5.2 审批后实施。
+
+*登记人：AtomCode ｜ 状态：【待决策】，2026-12-20*

@@ -1,10 +1,10 @@
 
 ---
 
-### 📄 文档 4：后端业务规范 `/Rules_Fiels/backend-business-rules.md` (v1.35)
+### 📄 文档 4：后端业务规范 `/Rules_Fiels/backend-business-rules.md` (v1.36)
 
 # 后端业务规范与设计思路 (Backend Business Rules)
-> 版本：v1.35 | 最后更新：2026-12-20
+> 版本：v1.36 | 最后更新：2026-12-20
 > 适用范围：Django 6.0 + DRF 3.16 + PostgreSQL 16
 
 ## 一、设计思路（防腐与一致性）
@@ -252,6 +252,7 @@ P3-9 读面收口后，`RoleViewSet`（list/retrieve）与 `PermissionViewSet`�
 | 编辑/删除（仅待审批） | ✅ 全量 | ❌ 只读 | ✅ 本部门+本人提交 | ❌ | ❌ |
 | 审批（approve） | ✅ | ✅ 本部门+下级 | ❌ | ❌ | ❌ |
 | 批量删除（batch_delete） | ✅ 全量（B14 逐条） | ❌ | ✅ 本部门（B14 逐条） | ❌ | ❌ |
+| 导出（export_excel） | ✅ | ✅ | ✅ | ❌ | ❌（BF-236 局部收窄） |
 
 **【行级隔离】**
 
@@ -390,6 +391,7 @@ P3-9 读面收口后，`RoleViewSet`（list/retrieve）与 `PermissionViewSet`�
 | 端点日志范围 | 豁免仅限健康探测端点的 SDK 级重试与日志级别；不扩展至其他外部调用。DB 探测语句超时、编排侧 `urlopen()` 无 timeout 另挂 D-13。**DB 探针 statement_timeout 作用域约束（BF-233 收口）**：`set_config('statement_timeout', ..., true)` 的 is_local 语义仅当前事务有效，必须与 `SELECT 1` 纳入同一 `transaction.atomic()` 块方可生效——autocommit 下逐语句独立事务致设置立即失效（`health_probe.py:38-43` 已包裹）。**ATOMIC_REQUESTS 重评义务**：若将来开启 `ATOMIC_REQUESTS`，本 atomic 退化为 savepoint、is_local 作用域扩至外层事务，开启前须重评本约束并补回归测试。 | D-13 / BF-233 |
 
 ## 六、变更日志
+- v1.36 (2026-12-20): **[PATCH-BE] §4.5 角色×动作表补「导出」行 + BF-236 未登记资产导出权限局部收窄（发现 1-2 收口，零跨端契约变更）**——① §4.5 表 :255 后新增「导出（export_excel）」行：system_admin/dept_manager/asset_admin ✅、regular_user ❌、auditor ❌（BF-236 局部收窄），与 list/retrieve 同门槛（IsAssetAdminOrAbove 三角色）。② 后端子模块 `apps/unregisteredasset/views.py:141` get_permissions 头部加 export_excel 局部分支返回 `IsAssetAdminOrAbove()`，对齐 contract_view.py:86-87 OP-04 先例（同型「公共 resolve 短路致导出绕过」局部覆写）。公共 `resolve_viewset_permissions`（core/permissions.py:256-257 export_excel 短路优先于 action_overrides）优先级不动——改公共波及全仓 11 个导出端点，收益低于回归风险，仅局部收口本端点（范围外记录，不修）。③ 测试补强：`test_p2_04_export.py` 新增 2 例——test_export_auditor_403（手动组装请求绕开 _export_first_column 内嵌 200 断言）+ test_export_asset_admin_200_with_rows（部门过滤保证可见，防过度收窄）。先红后绿：补丁前 auditor 200（红）→ 补丁后 403（绿）；asset_admin 补丁前后均绿（回归护栏）。**版本三点同步**（:4 标题 / :7 版本行 / 本日志顶）至 v1.36。**已知失准登记**：本日志顶插入致 v1.35 条目 :393→:394 顺移，依「历史条目不回溯改写 / 加法口径不回写」先例不回写，登记于此。**§5.4 不触发沙盒期**：纯权限收口（权限声明面与 §4.5 矩阵对齐）+ 后端子模块测试补强（2 例，CT-4 先红后绿），不收紧阈值、不改 CI 阻断行为（沿 v1.31~v1.35 先例）。登记：BF-236；根级 AGENTS.md v3.8.4；complete-patterns.md A-76。
 - v1.35 (2026-12-20): **[PATCH-BE] §3 业务约束新增第 9 条「付款累计金额上限约束」（BF-235 发现 3-1/3-2 收口）**——① 上限口径单一实现 `get_payment_ceiling`（结算三态取 `settlemented_price`，否则 `contract_amount`，None 不设上限）；② 超限抛 `PAYMENT_EXCEEDS_CEILING`（v1.34 双出口口径透传，信封根 code 不变）；③ 豁免路径登记（结算调减/合同额变更非付款行为）；④ 残余语义登记（None 放行、下调转负合法）；⑤ 量化口径 `quantize_amount` ROUND_HALF_UP（HTTP 面已封闭，服务层纵深防御）；⑥ 批量逐条隔离语义。**版本三点同步**（:4 标题 / :7 版本行 / 本日志顶）至 v1.35。**已知失准登记**：本日志顶插入致 v1.34 条目 :392→:393 顺移，依「历史条目不回溯改写 / 加法口径不回写」先例不回写，登记于此。**§5.4 不触发沙盒期**：业务约束成文 + 后端子模块测试补强（`test_contract_payment_ceiling.py` 12 例，CT-4 先红后绿），不收紧阈值、不改 CI 阻断行为（沿 v1.31~v1.34 先例）。登记：BF-235；根级 AGENTS.md v3.8.3；complete-patterns.md 待同步。
 - v1.34 (2026-12-20): **[PATCH-BE] v1.7 ④「error_code 不进入单条错误响应体、前端不消费」追认订正为双出口口径（BF-234 收口，零跨端契约变更）**——§5.2 人工拍板选 A「以实现为准订正规范与账本，不收敛实现」。① **准确时点**：v1.7 ④ 成文时（2026-08-17 修正）属实——彼时服务层 `error_code` 确实仅用于批量 `fail_items` 日志；BF-030 #41（发现 2026-09-17、关闭 2026-09-21）落地 `core/exception_handler.py:64-71` 单条 `data.error_code` 透传后，该半句失效。本条为**追认订正**，v1.7 原文不回溯改写（:417 行尾追加指针）。② **现行双出口口径**：服务层 `error_code` 独立于 `BusinessCode`、不进入响应根 `code` 字段（G-4「无需注册」结论不变，≠ 不响应）——出口①批量 `fail_items[].error_code`；出口②单条异常经 `exception_handler.py:64-71` 透传至 `data.error_code`，为跨端活跃消费面（前端 `assetUpdateMerge.ts:92` 判别 `VERSION_CONFLICT` → `AssetForm.vue:457` 乐观锁合并弹窗），**禁止以「前端零消费」为由删除透传**。③ 版本三点同步（:4 标题 / :7 版本行 / 本日志顶）至 v1.34。**已知失准登记**：本日志顶插入致 v1.7 条目 :417→:418 顺移，依「历史条目不回溯改写 / 加法口径不回写」先例（v1.32/v1.33 条目内同范式）不回写，登记于此。**§5.4 不触发沙盒期**：纯口径登记订正 + 后端子模块测试补强（`test_exception_handler.py` 契约锁用例，CT-4 先红后绿），不收紧阈值、不改 CI 阻断行为（沿 v1.31/v1.32/v1.33 先例）。登记：BF-234；根级 AGENTS.md v3.8.2；complete-patterns.md v2.9.94。
 - v1.33 (2026-12-19): **[PATCH-BE] §5.2 DB 探针 statement_timeout 作用域约束登记（BF-233 D-13① 缺口收口，零跨端契约变更）**——:389「端点日志范围」行整行替换（不增删行、行号零漂移）：追加 is_local + atomic 同事务约束（autocommit 下逐语句独立事务致 `set_config(..., true)` 立即失效，`health_probe.py:38-43` 已包裹 `transaction.atomic()`）+ ATOMIC_REQUESTS 未来开启须重评义务。**已知失准登记**：本日志顶插入致 v1.32 条目 :392→:393 顺移，依「历史条目不回溯改写 / 加法口径不回写」先例（v1.32 条目内 :392 漂移登记同范式）不回写，登记于此。**§5.4 不触发沙盒期**：纯口径登记补录，不收紧阈值、不改 CI 阻断行为（沿 v1.31/v1.32 先例）。登记：BF-233 / complete-patterns.md D-13 功能性缺口追记。
