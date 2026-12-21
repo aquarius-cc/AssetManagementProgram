@@ -12209,3 +12209,96 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **残余**：无。本批纯纪律收口，零迁移、零模型改动、跨端契约不变、不触发 §1.3 [HALT]。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-20*
+
+---
+
+## BF-239【已关闭】StructuredJSONFormatter trace_id 条件写入→无条件 or "-" 兜底（OC-2 五字段恒存在闭合）｜来源：20261220 全项目质量审查报告发现 7-1（P3，merge 整合版 :195 / 单报告版 :142）
+
+### 一、问题与定性（P3，OC-2 细缝）
+
+**发现 7-1**：`core/json_formatter.py:44-47` 原实现 `if trace_id: log_entry["trace_id"] = trace_id` 为条件写入——record 缺 trace_id 属性或假值（空串/None）时 JSON 缺 trace_id 键，与 OC-2「五字段恒存在」字面要求有细缝。`core/logging_filters.py:23` 的 `get_current_trace_id() or "-"` 可补位，但仅在 TraceIDFilter 挂上时生效；base.py file/console 双 handler 均挂 Filter（:369/:375），实际不缺键→低危，回归面为新增 handler 漏挂 Filter 时。
+
+### 二、修复内容
+
+`core/json_formatter.py:44-47` 条件写入 4 行→无条件兜底 2 行：
+
+```python
+# 透传 trace_id:漏挂 TraceIDFilter / 空值时兜底 "-",闭合 OC-2 五字段恒存在
+log_entry["trace_id"] = getattr(record, "trace_id", None) or "-"
+```
+
+键位置不变（基础五字段之后、extra 白名单之前）；`_EXTRA_WHITELIST`、异常字段策略、handler 配置零触碰。
+
+### 三、验证（CT-4 先红后绿 + 门禁组实测）
+
+**CT-4 先红**：`core/tests/test_json_formatter.py` 末尾追加 `TestTraceIdAlwaysPresent` 3 例（absent→"-" / falsy→"-" / present 保留）→ `pytest -k trace_id -v` **2 failed + 1 passed**（KeyError: 'trace_id' ×2，present 例旧实现即绿）。
+
+**转绿**：`pytest core/tests/test_json_formatter.py core/tests/test_logging_console_trace.py core/tests/test_health_ready.py core/tests/test_frontend_logs.py -q` **43 passed**（含新 3 例）。
+
+**门禁组**：`ruff check .` All checks passed + `ruff format --check .` 515 files already formatted + `mypy . --strict` 244 source files 0 issues。
+
+**全量覆盖率**：`pytest --cov=. --cov-fail-under=80 -q`（本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准）。
+
+**T7 mutmut 标注**：Windows 原生不可跑（`setup.cfg:40-41` sys.exit(1)）；改动文件 `core/json_formatter.py` 不在 `source_paths = apps/assetmanagement/services`（`setup.cfg:60-62`），分数不受影响；CI backend-mutation 权威，不声称本地已跑。
+
+### 四、零回归论证
+
+1. 已挂 Filter 链路：Filter 恒写非空字符串，`or "-"` 短路返回原值，既有断言（test_logging_console_trace / test_health_ready）不变。
+2. simple formatter 仍依赖 Filter（base.py:355 占位符），本次只改 JSON formatter。
+3. 脱敏面零变化：extra 白名单、exception.type 单字段策略未动，OC-3 无新泄露路径。
+4. 红线不触发：无跨端契约/状态机/枚举/迁移变更，§1.3 无触发；不收紧阈值、不改 CI 阻断行为，§5.4 不触发。
+
+### 五、编号说明与关联
+
+**编号说明**：登记前重扫 `^## BF-239` 全仓零命中（1583 文件），无撞号。BF-238 已提交（子模块 `6b74adb` / 父仓 `1786614`）且账本 H2 条目已登记（:12167），编号连续。
+
+**关联**：BF-196 先例（mutmut Windows 限制留 CI）；CT-4（先红后绿）/CT-7（CI 权威）；backend-business-rules.md:368,385（条文已要求五字段恒存在）；OC-2；发现 7-1。
+
+**残余**：无。零跨端契约、零迁移、零模型改动。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-20*
+
+## BF-240【已关闭】报废审批 approve/reject 的 damaged_asset.save() 全字段回写 → update_fields 定向写（发现 2-1，P3 类别 2）｜来源：20261220 全项目质量审查报告发现 2-1（P3，merge 整合版 :50-53/:197，单报告版无此发现）
+
+### 一、问题与定性（P3，写集过宽）
+
+**发现 2-1**：`apps/assetmanagement/services/damaged_asset_service.py:166`（approve）与 `:282`（reject）的 `damaged_asset.save()` 均无 `update_fields`，全字段回写。行已通过 `get_asset_recordcode_for_update` 行锁串行化，当前非丢失更新；但若未来出现无锁并发写点改同一行的非审批字段（如 `damaged_asset_description`），锁内实例的陈旧内存值会被全量 save 写回库覆盖。审查原文引用的「reject 侧定向写先例 :279-282」不成立——reject 为同型缺陷；真正的定向写先例为同文件 `:129`（update 白名单路径）及 Asset 侧 `:80/:182/:294/:367`（均显式带 `updated_at`）。
+
+### 二、修复内容
+
+两处各一行，`:166` 与 `:282`：
+
+```python
+damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
+```
+
+字段名用 `approver`（外键按名写库正确，与文件既有写法一致）；不加 `version`（该路径无 CAS 读写，serializer 仅只读输出）。不动状态机、模型、枚举、响应结构。`BaseModel.save()`（core/models.py:176-178）带 `update_fields` 时直接 `super().save()` 跳过 recordcode 重生成/重试——审批路径记录已有 recordcode，安全。reject 末尾 `delete()` 软删自带封闭写集 `SOFT_DELETE_UPDATE_FIELDS = ("is_deleted", "updated_at")`（core/models.py:31/:210-211），与修复后写集在 `updated_at` 上有交集但两次均为 `auto_now` 写当前时间、后者覆盖前者，语义一致无害；陈旧内存值不会被 `delete()` 的第二次 save 带入库。
+
+### 三、验证（CT-4 先红后绿 + 门禁组实测）
+
+**CT-4 先红**：`test_damaged_asset_service.py` 新增 `stale_sheet` fixture（monkeypatch selector，锁内实例注入仅内存陈旧 `damaged_asset_description`）+ `TestApprovalWriteScope` 3 例 → 对旧生产代码 `2 failed + 1 passed`（两个字段保留用例如期红：'陈旧值' 被全量 save 写回库；updated_at 守卫旧实现即绿——auto_now 本就会刷新）。全文件基线 `2 failed, 46 passed`（既有 46 例全绿）。
+
+**转绿**：改两行后全文件 `48 passed`。三字段各配专属变异杀手：approval_status 断言 / `approver_id == user.recordcode` 断言（Employee 继承 BaseModel，recordcode 由 core/models.py:142 提供）/ updated_at 守卫只挂 approve（reject 末尾 delete() 也刷 updated_at，挂上即假绿）。
+
+**门禁组**：`ruff check .` All checks passed + `ruff format --check .` 517 files already formatted + BR-4 函数长度护栏 PASS + BR-6 文件长度护栏 PASS（测试文件在行数门禁豁免范围外，check_file_length_guard.py:8/:66/:71-72）。
+
+**T7 mutmut 标注**：Windows 原生不可跑；改动文件 `damaged_asset_service.py` **在** `source_paths = apps/assetmanagement/services`（setup.cfg:61-62）变异面内，新行入变异测试——三字段专属杀手保证分数不因新增行跌破 mutmut-baseline.json；CI backend-mutation 权威，不声称本地已跑。覆盖率/mutmut 本地数字不作基线，权威以 CI run 为准（CT-7）。
+
+### 四、零回归论证
+
+1. 审批路径唯一写点即本次两行：WasteAsset.create、Asset 写点（:182/:294 本已定向写）、审计日志均为别的表或已有定向写，写集收窄无副作用。
+2. 软删交互：delete() 封闭写集独立于审批 save，两次 save 先后独立、语义一致（updated_at 均为 auto_now 当前时间）。
+3. 状态机/模型/枚举/迁移/响应结构零触碰：§1.3 无触发；不新增/收紧红线、不改 CI 阻断行为，§5.4 不触发。
+4. 全仓生产代码其余裸 save()（recycle_asset_service.py:339、out_asset_service.py:259、unregisteredasset/services.py 等）不在本 P3 范围，未动。
+
+### 五、编号说明与关联
+
+**编号说明**：登记前重扫 `^## BF-240` 全仓零命中（1585 文件），无撞号。BF-239 已登记（:12215），编号连续。
+
+**关联**：BF-237 先例（来源行措辞：单报告版无此发现）；BF-239 结构先例（五小节 + 尾行）；CT-4（先红后绿）/CT-7（CI 权威）；merge-全项目质量审查报告20261220.md:197 已加处置标记；发现 2-1。
+
+**残余**：无。零跨端契约、零迁移、零模型改动。
+
+- **范围外记录（不修）**：单报告版 `docs/Review/全项目质量审查报告20261220.md:141/:143`（审计快照、str(exc)）已由 BF-238 修复却仍无处置标记，而 merge 版 :194/:196 已标——属先前批次遗留的清单不一致，另立事项补标，不混入本条。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-21*
