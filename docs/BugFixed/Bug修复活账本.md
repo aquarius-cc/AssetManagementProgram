@@ -12127,7 +12127,7 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 
 ---
 
-## BF-237【待决策】登录用户列表接口向 regular_user 全量透出采购单价（发现 1-3，字段级权限缺口）｜来源：20261220 全项目质量审查报告类别 1（merge 整合版 :32，单报告版无此发现）
+## BF-237【已关闭】登录用户列表接口向 regular_user 全量透出采购单价（发现 1-3，字段级权限缺口）｜来源：20261220 全项目质量审查报告类别 1（merge 整合版 :32，单报告版无此发现）
 
 ### 一、问题与定性（P2，[待确认] 规范-实现差距）
 
@@ -12160,7 +12160,76 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **关联**：BF-165（员工手机号口径，类似「业务拍板维持现状」先例）；M-22 ip_address（序列化器按角色剔除模式，本批若启用分支 B 复用）；§4.2 :178 权限矩阵（regular_user 读权限，但无字段级定义）；威胁模型 §3.2 :51 / §3.3 :61（旧口径「****」与本实现冲突）；§4.6 :278（遮罩废弃口径）；根级 §1.3 [HALT]（改响应格式红线）。
 - **残余**：本条目为【待确认】状态，待产品拍板后另立批次落地。若选 A 则零代码、只改威胁模型；若选 B 则跨模块（后端序列化器×2 + 导出列 + 前端×2 + schema 重导），需 §5.2 审批后实施。
 
-*登记人：AtomCode ｜ 状态：【待决策】，2026-12-20*
+### 五、拍板记录与实施留痕（§5.2 审批留痕，2026-12-21）
+
+**拍板结论（用户 2026-12-21 决策，取代上方「三、分支决策」的待决状态）**：
+
+| 决策项 | 结论 |
+|:---|:---|
+| 可见性口径 | **口径①：system_admin 唯一可见**（含 is_superuser）。auditor / dept_manager / asset_admin / regular_user 四角色在全部读写响应、导出、聚合面均不可见。前端对称判定用 `usePermission().isAdmin`（usePermission.ts:48，isSuperuser 短路与后端 `is_system_admin` 严格对称），**不用** `isAssetAdminOrAbove`（:54 为候选②专用） |
+| 掩码方案 | 不采用（§4.6 :278 与威胁模型 :54 已明确「遮罩仍属暴露，直接不返回」） |
+| 价格聚合面 | **纳入本批**（3 处，见下 1.6）；合同金额聚合记残余一行（BF-127 范畴另批评估） |
+| 门控签名 | **必填仅关键字、无默认值**（`*, can_view_purchase_price: bool`）——与 dashboard_selector.py:59 `can_view_contracts: bool` 的 D3 先例同构；忘注入即 TypeError 当场暴露（fail-loud），杜绝 fail-open 静默泄漏。**否决** `= True` 默认兜底：① fail-open 会重现本批正在修的静默泄漏类别；② 违背同文件已拍板 D3 先例；③「保测试语义」前提不成立（4 处无参调用方均不断言 total_value 具体正值，默认 False 亦全绿） |
+| help_text 冻结令 | `common_serializers.py:23-27` 的 total_value help_text 与类 docstring **一字不动**——二者均为 schema 可见面（对应 `api-schema-baseline.json:19842` 类级 description / `:19852` 字段级 description），改动必致无关的文档文本漂移。门控说明只写 selector docstring 与本账本 |
+
+**【实施期订正 2026-12-21】schema 基线的真实变化机制（推翻冻结稿假设）**：
+
+冻结稿原假设「spectacular 生成期无 request → 字段保留 → 基线零 diff」**经源码实证不成立**。真实机制：`drf_spectacular/openapi.py:1209-1216` 的 `_get_serializer()` 在生成期**主动构造 context 传入**（`build_serializer_context(view)` → `view.get_serializer_context()`，plumbing.py:1484-1488），mock view 的 user 非 system_admin → 剔除触发 → 字段从基线移除。实证对照（`.venv` 内 DRF 3.18.3 实跑）：无 context 实例化字段保留；带 AnonymousUser context 实例化字段剔除——本批序列化器与 M-22 ip_address 先例**行为完全同构**。
+
+故本批 schema 变化是**拍板口径①的预期成果**，非破坏性变更：基线原本文档化「regular_user 可见采购单价」，正是本条发现 1-3 所指「规范-实现差距」的文档侧体现。已重导 `api-schema-baseline.json`（66 行变化，构成：AssetList/AssetDetail 移除 `asset_purchase_price` + AssetGroupSummary 移除 `price_display` + 二者 required 连带收缩 + JSON 键序噪音 + 12 处 export_excel docstring 文本）。
+
+**M-22 ip_address 基线幸存的定性**：`api-schema-baseline.json:16838/:16854` 仍含 ip_address，系 BF-182 提交（051d714）**未同步重导基线**的既存漂移——其机制与本批同款（生成期同样剔除），非本批引入的差异。本批不顺手修该漂移（范围外，且修它会扩大本批 diff 面），登记为残余第 4 行。
+
+**spectacular 既有错误基线**：23 errors / 6 unique（public_scan_view / RBACTokenRefreshView / notification 四处 / 等）全为既存 APIView 序列化器推断失败，与本批改动文件零交集，不纳本批。
+
+**实施边界（v3.4 冻结稿）**：
+
+1. **谓词单源**：`core/permissions.py` 新增 `can_view_asset_purchase_price(user)`，复用 `is_system_admin`（:91）；request/user 缺失与无部门降级用户 fail-closed 走 False。
+2. **共享剔除 helper**（M-22 机制：`__init__` 内 super() 后读 `self.context.get("request")`）：无 context / 无 request / 已授权 → no-op（过声明保留，schema 零 diff）；只剔 `asset_purchase_price` 与 `price_display`；**total_value 不入列**（聚合面走布尔注入、恒 0 不删键）。接入 4 个序列化器：AssetListSerializer（asset_crud_serializers.py:91）、AssetDetailSerializer（:137）、AssetGroupSummarySerializer（asset_grouped_serializers.py:62，剔 price_display）、**RecycleAssetDetailSerializer 显式嵌套处理**（见下条源码证据）。
+3. **字段面 15+2 注入点**（补 `context={"request": request}`；口径①下写响应无 deferred——admin_actions 放行 asset_admin+ 而价格仅 system_admin）：asset_view.py 13 处手工实例化（:150/:167/:200/:202/:237/:239/:259/:261/:339/:367/:456/:472/:488）+ :428 batch_create（BatchResponseHelper.create_response 加**可选** `context=None` 形参，默认 None 行为逐字节不变，其余 7 处调用点与 test_batch_contract_snapshot.py:255/:276/:294 直调保绿）+ asset_crud_serializers.py:414 `get_asset_details_data` 加**必填** request 形参（调用方 asset_view.py:397 透传）。另 recycle_asset_view.py 两处：:171（by_asset_recordcode，GET 未登记 action 落 IsAuthenticated，**regular_user 实际可达**）+ :143（update 写响应）。
+4. **导出旁路**：`ExportExcelMixin`（core/excel_export/mixin.py:83-90）加 `get_export_columns(self, request)` 钩子，默认返回类属性且**不解引用 request**（test_export_excel.py 的 `_FakeView` 以 `request=None` 调用 :68/:76/:101，此约束是硬的）；仅 AssetViewSet 覆写过滤 `field == "asset_purchase_price"` 列，**必须覆盖 auditor**（core/permissions.py:195-201 `_EXPORT_EXCEL_ROLES` 含 auditor）；类级 `export_columns` 声明不变（test_export_columns_contract.py:32 读类属性）。范式：audit_log_views.py:245-249 就地过滤（独立 APIView）vs 本批加钩子（Mixin，波及 11 个导出端点故取默认不变）。
+5. **聚合面 3 处**（D3 模式：View 注入布尔，Selector 不 import permissions）：① dashboard_view.py:65-72 overview → `get_overview_statistics`（dashboard_selector.py:59）；② asset_view.py:264-267 `/assets/statistics/`（**审查报告与两版定稿均遗漏的已暴露端点**，不在 admin_actions :59-74 内 → regular_user 可达）→ AssetService.get_asset_statistics（asset_service.py:524-525）透传 → AssetSelector.get_asset_statistics（asset_selector.py:323，聚合 :342-345）；③ `DashboardSelector.get_statistics`（:43-56，View 层零调用死面）同参数同处理（DR-1 一致性，防未来暴露即泄漏）。非授权 `total_value` **恒 0 不删键**（`common_serializers.py:23-27` 为必填 DecimalField 无 allow_null，删键直接破坏响应契约；且与 total_contracts「恒 0」既有先例同构）。生产注入仅 2 处（dashboard_view.py:69、asset_view.py:266）；6 处测试调用点显式传 True（test_asset_selector.py:142、test_asset_service.py:373/:378、test_services.py:149、test_base_selector.py:275/:287）。
+6. **存量测试迁移 5 处**：test_asset_group_summary_fields.py TestPriceDisplay 4 个端点用例（:186/:198/:209/:223）+ test_asset_grouped_view.py `test_result_row_shape_is_exactly_contract_fields`（:127-137，断言 `set(row) == SUMMARY_FIELDS` 含 price_display）改 system_admin 客户端；format_price / None 兜底纯函数直测不动。**user_a 角色实锤**：grouped_factories.py:38 `_make_employee` 硬编码 `role="regular_user"`，夹具链 emp_a（:46-47）→ user_a（:50-54）→ client_a（:57-60）实读确认，故上述 5 处在口径①下必红。
+7. **机制护栏双断言**（本批首创维度，写入 complete-patterns.md 作为「按角色剔除字段」模式标准组成部分）：断言 A 锁 DRF 嵌套 context 可见性行为（防误改 get_fields()/误信自动继承）；断言 B 锁**实例隔离**——同一进程内以两个不同 context（授权/非授权）各实例化一次 RecycleAssetDetailSerializer，断言前者剔除不影响后者价格键（防跨请求污染回归）。M-22 先例 test_ip_address_visibility.py（273 行全文实读）仅有 stash 红绿 + 角色参数化 API 断言，**无实例隔离维度**，本批为首个引入者。
+
+**DRF 嵌套机制源码证据链（2026-12-21 双方实读互证，.venv 实装 = 声明版本）**：
+
+版本对齐（CT-7）：`.venv/Lib/site-packages/djangorestframework-3.18.3.dist-info` 与 `rest_framework/__init__.py:11 __version__ = '3.18.3'`，与声明 `requirements/base.txt:26 djangorestframework==3.18.3` 一致——下列源码证据取自与 CI/声明同版本的运行时。（附记：requirements/dev.txt:38 注释仍写「base.txt DRF 3.17.2」属既存注释漂移，该文件 :37 已标「【刻意错配，勿"顺手对齐"】」，不纳本批、不碰。）
+
+| 环节 | 源码位置 | 要点 |
+|:---|:---|:---|
+| 父实例化时子字段重建 | serializers.py:1100（ModelSerializer.get_fields） | `declared_fields = copy.deepcopy(self._declared_fields)`——每次父实例化都 deepcopy |
+| 构造参数存储 | fields.py:615-623（Field.__new__） | `instance._args = args; instance._kwargs = kwargs` |
+| deepcopy = 逐实例重跑 `__init__` | fields.py:625-641（Field.__deepcopy__） | docstring 原文「we instantiate using the arguments it was originally created with, rather than copying the complete state」→ `return self.__class__(*args, **kwargs`，以原始声明参数（无 context）重新实例化 |
+| context 委托 root | fields.py:598-613 | `root` 沿 parent 上溯；`context = getattr(self.root, '_context', {})`，docstring「as passed to the root serializer on initialization」 |
+| 构造期 context 恒空 | serializers.py:119 | `self._context = kwargs.pop('context', {})` |
+
+**推论（否决记录）**：嵌套子序列化器在自身 `__init__` / `get_fields()` 时点 context 恒空（未 bind，root 解析为自己）——故 **M-22 式 `__init__` + pop 与 get_fields() 方案对嵌套字段均静默失效**，recycle 端会泄漏价格。同时 `__deepcopy__` 逐实例重实例化机制**排除**「类级共享实例跨请求污染」情形（父 `__init__` 内改 `self.fields["asset"].fields` 只触碰本实例 deepcopy 产物，类级 `_declared_fields` 永不被改动）。仓内唯一嵌套价格路径 = `RecycleAssetDetailSerializer.asset`（recycle_asset_serializers.py:147，Meta.fields 含 "asset" :167）；对策为父序列化器 `__init__` 内显式剔 `self.fields["asset"].fields`（彼时父 fields 已构建绑定）。`asset_recordcode` 是 FK recordcode 字符串字段（:186）不出资产对象；OutAsset/合同序列化器无内嵌 AssetDetailSerializer；其余 15+2 处全为顶层实例化，M-22 模式原样成立。
+
+**残余（本批不修，待产品签字确认接受）**：
+
+1. `asset_view.py:78` `ordering_fields` 含 `asset_purchase_price`——字段剔除后仍可按价格排序（排序推断侧信道）。改 ordering 面波及更大，登记不修。
+2. 合同金额聚合（`contract_view.py:240-243` 经 statistics action 暴露 `Sum(contract_amount)`）——属 BF-127（合同读=system_admin-only）口径范畴，非 asset_purchase_price，另批评估。
+3. `total_value` 的 schema 描述未文档化「恒 0 门控」，与邻位 `total_contracts`（baseline :19856 已含 BF-170 M-12 门控文案）风格不一致——属文档增强可选后续（改则须重导基线），非缺陷。
+4. M-22 ip_address 的基线残留（`api-schema-baseline.json:16838/:16854` 仍含 ip_address，系 BF-182 提交 051d714 未同步重导基线的既存漂移）——机制与本批同款（生成期同样剔除），本批不顺手修（范围外且会扩大 diff 面），登记待另批与基线纪律一并收口。
+
+### 六、验证（2026-12-22，本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）
+
+**后端定向 + 全量**：`core/tests/test_asset_purchase_price_visibility.py` 80 passed（6 角色 × 12 端点 + 聚合面恒 0 + 嵌套三态 + 机制护栏双断言 + 过声明锁 + I-1 锁 + BatchResponseHelper 双态 + 导出表头）；全量 `pytest --cov=. --cov-fail-under=80` **3193 passed，TOTAL 91.81% ≥ 80%**（9h56m，本地中间量）。
+
+**CT-4 先红后绿双直证**：临时注释共享剔除 helper 顶层分支 → 套件 **35 failed / 45 passed**（非管理员断言全红、system_admin 真值与过声明锁全绿，与首轮基线逐字一致）→ 恢复 → **80 passed** 全绿。红/绿证据直证剔除分支真实生效。
+
+**存量迁移 5 处 + 聚合调用点 6 处**：test_asset_group_summary_fields.py TestPriceDisplay 4 端点用例 + test_asset_grouped_view.py 形状断言改 system_admin 客户端；6 处聚合调用点传 `can_view_purchase_price=True`——定向复跑全绿。
+
+**门禁组（后端）**：`ruff check` All checks passed + `ruff format --check` 全绿 + `ruff format` 重排 2 生产文件（mixin/dashboard_selector）+ `mypy` 13 源文件零错误 + `manage.py check` 无问题 + 文件长度护栏 PASS（asset_view.py 499≤500，DR-5 红线内）+ 函数长度护栏 PASS（0 超长）。
+
+**schema 基线**：重导 `api-schema-baseline.json`（66 行变化，构成见 §五订正段）；spectacular 既有 23 errors / 6 unique 与本批改动文件零交集。
+
+**前端门禁**：`vue-tsc --build` exit 0 + `eslint` 受影响 16 文件零错误 + 全量 `vitest run` **303 文件 / 3251 用例全绿**（零回归）。八 spec 补 usePermission mock（isAdmin 须 computed ref 对齐真实契约——普通布尔经 `.value` 取 undefined 致过滤恒触发，本批首个引入该维度时踩实并修正）；五处过滤点 + 双 NaN 防御（pickPrice 单源）落地。
+
+**文档收口**：§4.2 矩阵补字段级行（采购单价仅 system_admin）；威胁模型 §3.2 :51 / §3.3 :61 旧口径「****」订正 + 修订历史追加 V1.2；merge 报告 :32/:193/:209 三处回填处置结论；complete-patterns.md 登记「按角色剔除字段」模式（谓词单源 + 顶层/嵌套双路径 + 机制护栏双断言为标准组成部分）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-20 登记 / 2026-12-21 拍板口径①并冻结 v3.4 / 2026-12-22 落地收口*
 
 ---
 
