@@ -12599,4 +12599,11 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 - **跨端契约（OS-6）**：spectacular 重导 + JSON 结构 diff（oasdiff 未装，等价核验）——**仅 contract_code 的 readOnly 标记变化**（ContractUpdate 新增只读 + 移出 required；ContractUpdateRequest/PatchedContractUpdateRequest 移出 contract_code），无端点增删、无其他 schema 变化，符合冻结边界。spectacular 23 错误全在 public_scan/notification/RBACTokenRefresh 等本批未触碰文件（APIView 猜序列化器既有 graceful fallback），与本批零关联。
 - **本批改动面（5 文件）**：改 base_model_serializers.py / contract_service.py / contract_view.py / test_contract_payment_lock_and_settlement.py，新 contract_update_service.py（untracked）。工作树其余改动（test_contract_payment_ceiling/test_payment_record_builder/storage_view/authusermanagement/unregisteredasset/core/json_formatter 等）属此前批次遗留，非本批。
 
+### 七、CI 红→绿修正留痕（BF-246 后续，CT-7 权威）
+
+- **CI 红（run 51092979710，backend-complexity job）**：`update_contract_fields` 圈复杂度 **13 > 10（C901）**——ruff `--select C90 --config lint.mccabe.max-complexity=10` 命中 contract_update_service.py:39。根因：七步逻辑全内联单函数，try/except×3 + if/for/bool 分支堆超上限。**本批验证矩阵疏漏**：只跑了 ruff 默认规则集 + 文件长度护栏，未跑 CI 同款 `--select C90`，致本地全绿而 CI 红。
+- **处置（BF-244 C90 消重先例，无 noqa、不弱化门禁）**：拆三纯 helper——`_lock_and_reread`（①取锁重读，try/except 移入）/ `_apply_status_change`（⑤白名单 + 内联 FSM，返回是否实际变更）/ `_directed_save`（⑦version 推进 + 条件追加字段定向 save）；主函数降为线性调用 + ②④⑥⑧ 少量分支，圈复杂度回 ≤10。
+- **验证（子模块 840392e / 父仓 e65a19f，铁律顺序子模块先推）**：本地 ruff C90 + 默认规则集 + format + mypy 全绿；三合同测试文件 **130 passed（PG）**零行为破坏；pre-commit 7 护栏全过。CI 终态以 `gh run view <id> --json status,conclusion` 为准（watch 退出码仅参考，流中断怪癖先例）。
+- **教训登记**：本批「本地门禁通过 ≠ CI 通过」——CI 门禁集比本地验证矩阵宽（C90 圈复杂度、变异测试、全量覆盖率分母）。后续批次验证矩阵须显式补 `ruff check . --select C90 --config lint.mccabe.max-complexity=10` 一项，防同类红。
+
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-22*
