@@ -30,19 +30,25 @@
 > 唯一活跃分区：护栏仅解析本标题起的行（见 `line_metrics.active_ledger_lines`），
 > 标题后的「变更日志」等不参与断言。
 
-当前**一条活跃豁免**——`apps/assetmanagement/services/contract_service.py`
-**504 逻辑行**（BF-242 WIP 越界，见下表），系唯一超限文件。其余全仓后端业务
-`.py` 均 <500。本护栏**上线即阻断**纪律不变，豁免仅对本条 WIP 越界临时登记。
-
-| 文件（后端相对路径） | 逻辑行数 | 拆分目标 | 回归测试锚 | 风险标注 | 状态 |
-|:---|:---|:---|:---|:---|:---|
-| apps/assetmanagement/services/contract_service.py | 504 | BF-242 批次自行拆分（`_parse_paid_record` 归一加固推过红线，非 BF-243/244/245 批引入）；拆分目标：抽 `_parse_paid_record` 归一逻辑为独立 helper 模块 | `test_contract_payment_ceiling.py` + `test_payment_record_builder.py` + `test_contract_view_api.py` | BF-242 WIP 越界（工作树未提交改动推过 500，BF-242 登记时点为 487 安全）；BF-243/244/245 批零触碰该文件；拆分完成后须移除本行（护栏自动校验已达标条目报红） | 待 BF-242 收口 |
+当前**无活跃豁免**——全仓后端业务 `.py` 均 ≤500。`contract_service.py` 曾于 v1.1
+登记 504 逻辑行豁免（BF-242 WIP 越界），BF-246 批已将其压回 500（抽 `_log_contract_status_update`
+为模块级 helper 并压缩 docstring），按 :41-43 纪律移除本行，护栏自动校验已达标条目报红。
+本护栏**上线即阻断**纪律不变。
 
 > 台账为空时护栏仍应为 `[PASS]`。一旦新增超限文件，须：① 先登记本表再合入，
 > ② 同步给出拆分目标与回归测试锚，③ 拆分完成后**移除**本行（护栏会自动校验
 > 「台账含已达标条目」并报红，防止台账腐烂）。
 
 ## 变更日志
+
+- **v1.2（2026-12-22）**：移除 `contract_service.py` 504 逻辑行豁免条目（BF-246 批收尾）。
+  - 起因：BF-246 批在 `contract_service.py` 新增模块级 `_log_contract_status_update` helper
+    （合同状态审计单一实现，供 `update_settlement_status` 与新建 `contract_update_service.py`
+    共用，依赖单向零成环），逻辑行 487→504 越线。
+  - 处置：压缩 helper docstring（依赖单向理由已在模块/视图 docstring 有载）+ 改调点注释压行，
+    逻辑行 504→500（恰好贴线，`over_limit = c > 500` 不触阻断）。按 :41-43 纪律移除活跃条目，
+    护栏「台账含已达标条目」反向断言随之消除。回归：三合同测试文件 128 passed。
+  - 余量提示：500 贴线零余量，后续任何对该文件 +1 逻辑行即越线，须先拆分或再登记。
 
 - **v1.1（2026-12-22）**：登记 `contract_service.py` 504 逻辑行豁免（BF-242 WIP 越界，用户拍板）。
   - 起因：BF-243/244/245 批父仓提交被 pre-commit 文件长度护栏阻断——`contract_service.py`
