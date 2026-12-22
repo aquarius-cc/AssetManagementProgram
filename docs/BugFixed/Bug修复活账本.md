@@ -12083,7 +12083,7 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 - **修复内容（生产代码 4 文件 + 测试 3 文件 + 文档 3 文件）**：① `utils/payment_record.py` 新增共享 `quantize_amount`（ROUND_HALF_UP 2 位，:47 原内联量化改用，DR-1）；② `services/payment_record.py` 新增 `get_payment_ceiling` 单一实现（结算三态取 `settlemented_price`，否则 `contract_amount`，None 不设上限）、`calculate_amount_unpaid` 改为委托、`build_payment_entry` :43 `str(quantize_amount(amount))` 统一 JSON 金额精度；③ `services/contract_payment_guard.py` 新建（DR-5 行数余量拆分，`contract_service.py` 逻辑行 483→504 超限触发预案）、`validate_payment_ceiling` 独立函数（重算后比对 `amount_paid > ceiling` 抛 `PAYMENT_EXCEEDS_CEILING`）；④ `contract_service.py` 接线 `add_payment_record` :266 后 / `create_contract` :188 后各 1 行、`add_payment_record` 入口 `quantize_amount` 先于 `<=0` 判断；⑤ `tests/test_contract_payment_ceiling.py` 新建 12 用例（上限口径/边界/批量隔离/期初回滚/软删腾额度/quantize 边界/单条端点双出口契约锁）、`test_contract_service.py:111` 断言 `"0.1"`→`"0.10"`（决策②，量化后与 HTTP 层形态一致）、`test_payment_record_builder.py:45-46` 断言 `"100.005"`→`"100.01"`（决策⑤，build_payment_entry 量化形态统一）；⑥ `backend-business-rules.md` v1.34→v1.35（版本三点同步 + §3 业务约束第 9 条成文：上限口径/豁免路径/残余语义/量化口径/批量隔离/契约用例）；⑦ 两份 20261220 审查报告追记处置结论（merge 版发现 3-1/3-2 + 优先清单 :187/:190、单报告版类别 3 追记，原文不回写）。
 - **决策固化（5 项）**：① `contract_amount=None` → 放行并登记口径（无上限跳过校验，`amount_unpaid` 可为负，数据质量指引要求录入合同金额）；② 存量断言 `"0.1"`→`"0.10"`（:108 `Decimal("0.3")` 累加断言不动）；③ 舍入统一 ROUND_HALF_UP + 共享 `quantize_amount` 落 `utils/payment_record.py`（先例 :47）；④ error_code 按 v3.8.2 双出口口径（出口①批量 `fail_items`、出口②单条 `data.error_code` 透传，信封根 code 不变，G-4「无需注册」结论不变）；⑤ `_build_payment_entry` 顺带量化统一期初 JSON 金额精度（存量输出 `"3000.00"`/`"10000.00"` 不变）。
 - **豁免路径（刻意不校验，登记）**：`update_settlement_status` / `recalculate_amounts_for_update` / 编辑直写 `contract_amount`——结算价或合同金额下调至低于已付属合法场景（调减/退款），此时 `amount_unpaid` 转负为合法残余，不拦截。
-- **残余语义登记（v1.35 第 9 条内）**：① `contract_amount=None` 时付款不受上限约束，`amount_unpaid` 可为负（若产品收紧为「无金额禁付」须另批业务确认）；② 结算价/合同金额下调致 `amount_unpaid` 转负同上；③ `{"payments": null}`（发现 3-3）不动（KNOWN 注释 :53-54，本批新增代码只读 `amount_paid` 天然免疫）。
+- **残余语义登记（v1.35 第 9 条内）**：① `contract_amount=None` 时付款不受上限约束，`amount_unpaid` 可为负（若产品收紧为「无金额禁付」须另批业务确认）；② 结算价/合同金额下调致 `amount_unpaid` 转负同上；③ `{"payments": null}`（发现 3-3）不动（KNOWN 注释 :53-54，本批新增代码只读 `amount_paid` 天然免疫）。——【订正（2026-12-21）：已由 BF-242 收口——`_parse_paid_record`（改后 :40 起，归一分支约 :67-70，基于删除 KNOWN 块后版本，双锚：函数名+行号）对 payments 非 list 形态一律归一为 `[]`；原 KNOWN 注释实际位于 :54-55（本行原记 :53-54 系漂移）；崩溃类型精确区分：`sum_active_paid(None)` 抛 TypeError、`None.append` 抛 AttributeError（原 KNOWN 注释笼统写 TypeError）；另注：v1.35 第 9 条正文（backend-business-rules.md:134）仅列①②，③为账本侧登记位置与实际规则不一致的既存漂移，按加法口径不回写规则原文】
 - **验证（2026-12-20，本地中间量，权威以 CI $GITHUB_STEP_SUMMARY 为准 CT-7）**：CT-4 先红后绿——步骤 3 量化改动后 `test_contract_service.py:111` 红（`'0.10' != '0.1'`）→ 决策②修正断言转绿。定向 pytest：`test_contract_payment_ceiling.py` 12 passed / `test_contract_service.py` + `test_contract_payment_lock_and_settlement.py` + `test_payment_record_parser.py` 74 passed / `test_contract_view_api.py` 付款端点既有用例零回归。门禁组：`check_file_length_guard.py --print` contract_service 486 行 / contract_payment_guard 21 行 / payment_record 69 行 / utils 44 行均 ≤500（DR-5）；`ruff check .` + `ruff format --check .` 待步骤 6 全量收口；`mypy . --strict` 待步骤 6；`makemigrations --dry-run` 零迁移待步骤 6；mutmut ≥80% 待步骤 6。全量 pytest --cov 交 CI 收口（本批生产代码 4 文件 + 测试 3 文件，沿 B-47 验证收窄先例）。
 - **PR 标注（五项）**：① 超付从允许转拒绝（唯一对外行为差异）；② 存量断言 1 处 `"0.1"`→`"0.10"`（决策②）；③ 3-2 为服务层兜底、API 层已量化（HTTP 不可复现）；④ error_code 双出口口径、信封根 code 不变（决策④）；⑤ `_build_payment_entry` 量化为形态统一、存量输出不变（决策⑤）。
 - **关联**：BF-234（error_code 双出口口径，本批 `PAYMENT_EXCEEDS_CEILING` 经其透传机制）；BF-092/I-4（`get_contract_for_update` 行锁，本批校验在锁内无 TOCTOU）；BF-053（`_recalc_paid_amounts` 单一实现，本批委托 `get_payment_ceiling`）；BF-054（`build_payment_entry` 共用构造函数，本批 :43 量化）；B-47（DR-5 行数余量拆分先例，本批 `contract_payment_guard.py` 拆出）；CT-4（先红后绿）/CT-7（CI 权威）；DR-1（`get_payment_ceiling`/`quantize_amount` 单一实现）；根级 §1.8 新发现义务；backend-business-rules.md v1.35 §3 第 9 条。
@@ -12371,3 +12371,220 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 - **范围外记录（不修）**：单报告版 `docs/Review/全项目质量审查报告20261220.md:141/:143`（审计快照、str(exc)）已由 BF-238 修复却仍无处置标记，而 merge 版 :194/:196 已标——属先前批次遗留的清单不一致，另立事项补标，不混入本条。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-21*
+
+## BF-241【已关闭】20261220 审查类别 6 收口：6-1/6-2 代码修复登记 + 6-3 拍板方案 A（不构成缺陷，接受现状）｜来源：merge-全项目质量审查报告20261220.md 优先清单第 10/11 项（:198/:199）、单报告版第 6 项（:144）
+
+### 一、问题与定性
+
+本条为**纯登记收口，零业务代码**。类别 6 三发现分两路处置：
+
+- **6-1（P3，View 层 queryset 类属性）**：已修复但此前未入活账本——`apps/authusermanagement/views.py` 类属性置 `AuthUser.objects.none()`（:58，:56-57 守卫注释）、`get_queryset()` 收敛至 `AuthUserSelector.list_all_users()`（AuthUser 侧属 BF-197 C1/MA-12 既有范围）；`apps/unregisteredasset/views.py` 同类置 `UnregisteredAsset.objects.none()`（:106，:103-105 守卫注释）、`get_queryset()` 走 `UnregisteredAssetSelector.get_queryset_for_user`（B12 行级隔离）。全仓 `self.queryset` 仅存于守卫注释，无真实消费方。
+- **6-2（P3，统计口径双入口）**：已修复但未入账——`apps/assetmanagement/views/storage_view.py:125` `statistics` 改调 `self.get_queryset()`，与 `list` 同口径（:121-124 注释明写「审查 6-2 收口」）；`?keyword=` 下两端点同为筛选子集。`?storage_type=` 等声明式筛选仅经 `filter_queryset()` 作用于 list 的分叉，已由 `test_storage_statistics_scope.py:7-10` 显式登记为范围外。
+- **6-3（P3，[待确认]，人员下拉全量 QuerySet）**：用户 2026-12-21 拍板**方案 A——不构成缺陷，接受现状**，不修。`interfaces.py:109-127` 返回的 QuerySet 仅供 `SlugRelatedField.to_internal_value()` 做 slug→实例的单行校验查找（非下拉选项数据源）；前端下拉取数走 `/users/employees/`（`api/user.ts:51-69`，已由 BF-048 的 get_queryset 行级收窄）与 `/users/departments/{code}/employees/`（`api/department.ts:140-146`，仅 employees action 有行级隔离，见 backend-business-rules.md:212）。写侧 `ensure_employees_in_scope`（`core/department_scope.py:281-301`）持续兜底跨部门拦截，读面无新增数据暴露。
+
+### 二、处置内容（仅文档）
+
+1. 活账本新增本条（BF-241）。
+2. `docs/Review/merge-全项目质量审查报告20261220.md`：:198 第 10 项补 ✅ 处置标记；:199 第 11 项补方案 A 关闭标记；:210 [待确认] 线索补核实注记；:215/:216 DRY 风险第 2/3 条补关闭注记；:217 DRY 风险第 4 条补关闭注记。
+3. `docs/Review/全项目质量审查报告20261220.md`：:144 第 6 项补 ✅ 处置标记（单报告版无 6-3，无需第 11 项类条目）。
+4. 业务代码、规则文件、根级 AGENTS.md、CI 配置、schema 基线：零改动，不升版本号（§5.2 变更触发条件未命中——本次未改契约/状态机/红线/交互写作规范）。
+
+### 三、验证与证据（现仓直证）
+
+- `rg "self\.queryset" apps/` → 仅注释命中（两处闸门说明 + 两处测试 docstring），无代码消费。
+- `test_authuser_queryset_gate.py:12-17` / `test_unregistered_queryset_gate.py:16-29`：类属性闸门先红后绿已落（BF-197 C1 先例 + 本批 unregistered 同类）。
+- `test_storage_statistics_scope.py:47-92` 四例：软删排除 / 无参同口径 / keyword 同口径 / 源码结构断言（`queryset = self.get_queryset()` 且不含 `_base_queryset`）。
+- `interfaces.py:127` → `get_employee_provider().get_employee_queryset()` → `providers.py:38-40` `Employee.objects.filter(employee_status=ACTIVE)`：单行校验查找的候选池，无用户上下文参数，未改。
+
+### 四、零回归论证
+
+1. 零生产代码改动 → 零功能/契约/schema/迁移影响，§1.3 无触发。
+2. 三处文档为加法注记与新增账本条目，不回写历史条目（依「历史条目不回溯改写 / 加法口径不回写」先例）。
+3. §5.4 不触发：不新增/收紧红线、不改 CI 阻断行为。
+4. 单报告版 :141/:143 缺处置标记属 BF-240 :12302 已登记的「范围外记录」，不混入本条。
+
+### 五、编号说明与关联
+
+**编号说明**：登记前 `rg "BF-241"` 全仓零命中（1585 文件），BF-240 已登记（活账本尾 :12261），编号连续无撞号。
+
+**关联**：BF-197 C1/MA-12（AuthUser 闸门先例）；BF-048（员工端点行级收窄）；BF-240（上一条 + 范围外注记先例）；merge-全项目质量审查报告20261220.md:198/:199/:210/:215/:216/:217；全项目质量审查报告20261220.md:144；CT-4（红绿用例既有）；Fact-1（方案 A 依据为可验证的 DRF 字段语义与前端取数路径）。
+
+**残余**：无。零跨端契约、零迁移、零模型改动、零业务代码。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-21*
+
+## BF-242【已关闭】20261220 审查类别 3 收口：3-3 `_parse_paid_record` 对 `{"payments": null}` 归一加固｜来源：merge-全项目质量审查报告20261220.md 发现 3-3（:81-84，已加处置标记）、优先清单第 12 项（:200，已加处置标记）；单报告版无 3-3 条目，不改动
+
+### 一、问题与定性
+
+`_parse_paid_record`（`apps/assetmanagement/services/contract_service.py:40` 起，双锚：函数名+改后行号，下同）对 JSON dict 形态仅在 `payments` 键缺失时补 `[]`，键存在但为 `null`（及 str/int/dict 等非法形态）时原样返回，下游崩溃：
+
+- `_recalc_paid_amounts`（:76）→ `sum_active_paid(None)`（`services/payment_record.py:53`）：`for payment in None` 抛 **TypeError**（:85 消费点）。
+- `add_payment_record` → `None.append(...)`（:261-262 消费点）：抛 **AttributeError**（原 KNOWN 注释笼统写 TypeError，不精确）。
+- `delete_payment_record` / `approve_payment_record`（:534/:583 消费点）与批量回填 `["payments"][-1]`（:321）：迭代/索引 None 同崩。
+
+缺陷被双重锁死：生产侧 KNOWN 注释（原 :54-55，BF-235 批登记为「范围外，本批不加固」）+ 测试侧 `test_payments_null_form_untouched` 断言 `== {"payments": None}`。只改生产代码必致该测试红，故成对翻转。
+
+### 二、处置内容（生产代码 1 处 + 测试 2 文件 + 文档 3 处）
+
+1. **生产代码（DR-1 单点收敛）**：`_parse_paid_record` 归一分支（改后约 :67-70）由 `"payments" not in data` 改为 `isinstance(data.get("payments"), list)` 判定，非 list 一律置 `[]`，其他键与合法列表原样保留；同步更新 docstring（:43-44）不变量描述，删除 KNOWN 注释块（净 -2 行，守卫行数 487 → 仍 ≤500，DR-5 安全）。
+2. **测试（CT-4 先红后绿）**：`test_payment_record_builder.py` 翻转锁死断言并改名 `test_payments_null_form_normalized_to_empty_list`（断言 `== {"payments": []}`）；新增参数化 5 形态用例 `test_payments_field_always_normalized_to_list`（null/"abc"/123/{}/缺键，断言 `payments` 恒为 list）；`test_contract_payment_ceiling.py` 新增 `TestPaymentsNullSelfHealing` e2e 自愈回归（直写 null → `recalculate_amounts_for_update` 只写金额字段、断言金额 0/10000 → `add_payment_record` 归一+自愈写回含新条目 → 新 id approve/delete → 再读 paid_record 验持久形态 status=deleted）。
+3. **文档（加法口径，不回写原文）**：账本 :12086 残余语义登记③追加订正指针（含行号漂移订正 :53-54→:54-55、TypeError/AttributeError 精确区分、v1.35 第 9 条正文仅列①②的登记漂移注记）；merge 报告 :81-84 发现 3-3 与 :200 第 12 项追加 ✅ 处置标记。
+4. **不升版（决策 A）**：不改 `Rules_Fiels/backend-business-rules.md`。根级 AGENTS.md §5.1 变更触发（跨端契约/状态机路径/全局红线/AI 交互与写作规范）未命中——`paid_record` 为内部 JSON 文本字段，不改响应信封/枚举/分页/状态机/schema；不变量由 docstring + 参数化测试锁定（测试执行比规范文本更可靠）。注：BF-241 先例仅借用「§5.1 未命中→不启动 §5.2、不升版」原则，其定性为零业务代码纯文档，本条有生产代码改动，措辞不照搬。
+
+### 三、验证与证据（现仓直证，本地中间量，权威以 CI 为准 CT-7）
+
+- CT-4 先红：改生产代码前定向 pytest `6 failed, 35 passed`——6 红全部为新用例（翻转断言 1 + 参数化 4 非法形态 + e2e 1；`{"total_paid": 100}` 缺键形态改前即绿，属既有行为锁定）。
+- 转绿：改后同批 `41 passed`；既有 35 例零回归。
+- e2e 自愈链路：`recalculate_amounts_for_update` 不抛异常且 `amount_paid=0/amount_unpaid=10000` → add 后 paid_record 含 1 条归一条目 → approve status=approved 金额不变（Q-A 口径）→ delete 后 status=deleted、`amount_paid` 回落 0（BF-053 重算口径）。
+- 行数护栏：`check_file_length_guard.py --print` contract_service 487（AST 逻辑行口径，BF-235 批记录的 486 系另一测量会话基线，差异为口径非回归；<500 DR-5 安全）。
+- 撞号扫描：登记前全仓 `BF-242` 零命中（除本批三文件自身注释/用例）。
+- 不受影响面：`test_migration_0025_backfill.py:526-530` 只走文本回退分支，与 dict 归一无交集。
+
+### 四、零回归论证
+
+1. 归一仅改「非法形态返回值」：合法列表/其他键/文本回退/空值路径行为零变化；四处消费点经同一函数自动获益，无第二实现。
+2. 零数据迁移：每次读取即归一，脏数据下次写回自愈（add/delete/approve 均 `json.dumps` 写回），免 CT-6。
+3. 零跨端契约：不改响应结构/枚举/状态机/schema，不重导 api-schema-baseline.json，§1.3 无触发。
+4. §5.4 不触发：不新增/收紧红线、不改 CI 阻断行为。
+5. 文档三处为加法注记与新增条目，不回写历史原文（依「历史条目不回溯改写/加法口径不回写」先例，BF-241 :12333 同款）。
+
+### 五、编号说明与关联
+
+**编号说明**：登记前全仓 `BF-242` 零命中，BF-241 已登记（活账本尾 :12306），编号连续无撞号。
+
+**关联**：BF-235（3-1/3-2 收口，残余登记③出处 :12086）；BF-053（软删重算单一实现，e2e 断言依据）；BF-092/I-4（行锁与定向写，e2e 写回路径依据）；merge-全项目质量审查报告20261220.md:81-84/:200；CT-4（先红后绿）；CT-7（CI 权威）；DR-1（单点收敛）；DR-5（行数红线）；决策 A（§5.1 未命中不升版）。
+
+**残余**：无。零迁移、零跨端契约、零 schema 重导、零规则升版。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-21*
+
+---
+
+## BF-243【已关闭】采购单价经资产操作日志快照泄漏给非 system_admin（20261221 审查发现 2 P1 + 发现 1 P2 同根合并）｜来源：资产管理系统全仓审查报告20261221.md 第 1 类发现 2（:16）/ 第 4 类发现 1（:106-108）
+
+- **发现日期**：2026-12-22
+- **严重级别**：高（P1，横向越权读取敏感业务数据，写→存→读→展示全链可达，已挂载在报废申请表单上非理论风险）
+- **证据链（逐行直读核实）**：
+  - 写侧明文落库：`serializers/asset_crud_serializers.py:251,271`（`asset_purchase_price` write_only）→ `services/asset_service.py:298-310`（before/after_data 随 update_data 入快照）→ `services/operation_log_service.py:131-133`（仅 `_to_json_safe` 归一不脱敏）→ `models/operation_log.py:148-153`（JSONField 原样落库）；`tests/test_asset_service.py:100-102` 断言 `"1000.00"/"2000.00"` 明文实证。
+  - 读侧无门控：`AssetOperationLogSerializer.__init__` 仅 pop `ip_address`（:448-456），`before_data/after_data`（:471-472）裸 JSONField 逐字透传；7 个日志读端点（`operation_log_views.py` 列表/详情/by-logging-id/历史/最近/按用户 + `asset_view.py:557` logs action）均 `IsAuthenticated` 且传 `context={"request": request}`。
+  - 前端展示：`OperationLogDetail.vue` parsedChanges 遍历 before/after 全部键渲染，无价格过滤。
+  - 权限口径冲突：`Rules_Fiels/backend-business-rules.md:179`（采购单价仅 system_admin 可见）vs `:188`（操作日志五角色均可查看）——dept_manager/asset_admin/regular_user/auditor 四类非授权角色经变更快照直接读到历史采购单价，绕过 BF-237 口径①，A-77 暴露面穷举漏该面。
+  - 发现 1（P2·DRY）同根：`core/audit_sanitizer.py:23` `mask_sensitive_snapshot` 是 OC-3 唯一实现，全仓生产代码仅 `core/audit_service.py:47-48` `GenericAuditService` 调用；`OperationLogService` 写路径完全旁路。当前快照无 employee_phone 故现实危害为零，属结构性缺口。
+- **根因**：读侧序列化器对 JSONField 快照值无角色门控；写侧两条审计路径脱敏收口不统一（OC-3 收口只挂 GenericAuditService）。
+- **修复方案（2026-12-22 拍板，读侧门控 + 写侧 DRY 收口）**：
+  1. `core/field_visibility.py`：公开 `should_strip_purchase_price(request)`（封装既有 `_should_strip`，DR-1）+ 新增 `strip_purchase_price_from_snapshot(value)`（dict/list 双递归剔 `PURCHASE_PRICE_FIELDS` 键，幂等；**必须补 list 递归**——既有 `mask_sensitive_snapshot` 只递归 Mapping，快照实测含 list 形态，红测 fixture 实证）。
+  2. `AssetOperationLogSerializer` 覆写 `to_representation`（非 `__init__`——before/after_data 是运行时模型值，构造期不存在）：非 system_admin 递归剥离两快照价格键；context 委托与 M-22 ip_address 同构，many=True 子实例经 root 可见；无 request（spectacular）不剥离 → schema 基线零 diff（过声明留痕）。一处改动覆盖全部 7 读端点。
+  3. `operation_log_service.py:131-133`：`_to_json_safe` 后包 `mask_sensitive_snapshot`（OC-3 收口下沉到第二条写路径）；`mask_phone_number` 幂等，与读侧门控叠加无副作用。
+  4. **不把 `asset_purchase_price` 加入 `AUDIT_SENSITIVE_FIELD_MASKERS`**：管理员需审计真实前后价格；单价是否入 OC-3 表维持 `[待确认]`（BF-237 待拍板），不擅自收敛。
+  5. 前端零改动：后端在数据源头剔除，parsedChanges 与导出自动安全；前端再过滤会造第二实现（DR-1 风险）。
+- **验证记录（CT-4 先红后绿，现仓直证）**：
+  - 先红：新建 `core/tests/test_operation_log_price_visibility.py`（6 角色 × 3 已确认端点 + 参数化补 4 共用序列化器视图 + 嵌套 dict/list 递归 + 写侧手机号掩码 + DB 明文锚点 + 无 request schema 锁）→ `29 failed, 19 passed`（28 条读侧泄漏断言 + 1 条写侧明文，失败面与预期精确对应）。
+  - 转绿：实现后 `48 passed`；回归面 `test_asset_purchase_price_visibility.py + test_audit_snapshot_masking.py + test_asset_service.py + test_operation_log*.py` 共 `240 passed` 零回归。
+  - 门禁：ruff check/format 全过；mypy（仓内口径，排除 tests）3 生产文件 0 错；`check_function_length_guard.py` PASS；`makemigrations --dry-run` No changes detected（零迁移）。
+- **编号说明**：登记前全仓重扫 `BF-243` 零命中；v4 方案原定 BF-238 已被 20261220 审查批占用（:12236 脱敏登记表盘点），顺延至 BF-243。
+- **关联**：BF-237（口径①采购单价仅 system_admin，本条为其在日志快照面的延伸收口）；BF-182/M-22（ip_address 按角色剔除模式先例，本条 to_representation 值级剔除为首次应用）；A-77（暴露面穷举补登日志快照面，见 complete-patterns.md）；BF-165（员工手机号 WAI 明文先例，写侧收口不推翻）；OP-05/OC-3（audit_sanitizer 唯一收口，本条下沉第二写路径）；CT-4（先红后绿）；CT-7（CI 权威）；DR-1（谓词/字段集单源）；`docs/Review/资产管理系统全仓审查报告20261221.md:16/:106-108`。
+- **残余**：`asset_purchase_price` 是否入 OC-3 脱敏登记表 `[待确认]`（BF-237 待拍板，本批不收敛）；写侧快照价格保持明文供管理员审计（拍板口径，非残余）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-22*
+
+---
+
+## BF-244【已关闭】combine_search 状态过滤静默失效 + asset_storage 直传 FieldError 500 + 键名未对齐（20261221 审查发现 5-1 P1，含 5-3）｜来源：资产管理系统全仓审查报告20261221.md 第 5 类发现 5-1（:128-130）/:229
+
+- **发现日期**：2026-12-22
+- **严重级别**：高（P1，功能静默失效 + 潜在 500，报废申请表单打开即返回全量未删除资产）
+- **证据链（逐行直读核实）**：
+  - 前端发参：`vue-assetmanagement/src/composables/useScrapableAssets.ts:27` `fixedParams: { asset_current_status__in: 'in_use,recycled_pending,broken,lost' }`；`ScrapableAssetsSearch.vue:52-58`（asset_storage_name 自由文本「仓库」输入框）/`:61`（asset_contract_code）；`api/asset.ts:264-276` TS 类型未声明 `asset_current_status__in`（键名未对齐）。
+  - 后端白名单丢弃：`views/asset_view.py:225-239` 白名单仅 `asset_current_status` 单值键，`asset_current_status__in`/`asset_storage_name`/`asset_contract_code`/`asset_type_category`（5-3）被静默丢弃。
+  - **asset_storage 潜在 500（本批新发现，报告未列）**：`Asset` 模型无 `asset_storage` 字段（`models/asset.py:242` 仅 FK `asset_storage_recordcode`），`_apply_exact_filters` 无转换分支 → `queryset.filter(asset_storage=...)` 抛 FieldError → 500。现有前端搜索栏未发送该键故未爆。
+  - Selector 别名缺失：`selectors/asset_selector.py:22-27` `FIELD_NAME_MAPPING` 无 `asset_contract_code`/`asset_storage_name`；`asset_type_category` 分支已实现（:68-77）仅差 View 放行（5-3）。
+  - 影响：报废申请表单（`DamagedAssetForm.vue` 挂载 ScrapableAssetsSearch）打开即返回全量未删除资产（含 in_store/damaged/scrapped 等不可报废状态），用户可能选中非法资产提交；仓库名/合同编码搜索框输入无效。
+- **根因**：View 内联白名单与前端实际发参键集脱节（三键静默丢弃）；`asset_storage` 精确过滤无 recordcode 转换分支（模型字段已重命名）；Selector 模糊别名缺失。
+- **修复方案（2026-12-22 拍板，选项 1 + B3′）**：
+  1. 新建 `selectors/combine_search_params.py`：共享白名单常量（模糊侧 7 键含 `asset_storage_name`；精确侧 5 键含 `asset_storage`/`asset_contract_code`/`asset_type_category`）+ `asset_current_status__in` 特殊键（逗号 split→strip→按 `Asset.AssetStatus` 合法值过滤；**fail-closed**：非空全非法→空集不退化全量；缺失/空白→不参与）+ `parse_combine_search_params` 解析函数（View 与 C 批 schema 声明单源共用，DR-1）。
+  2. `asset_selector.py`：`_apply_exact_filters` 签名放宽 `dict[str, Any]`；三个同构转换分支并列——`asset_type`（既有）、`asset_storage`→`StorageSelector.get_storage_by_code`（现成 fail-closed，`storage_selector.py:20-24`）、`asset_contract_code`→`ContractSelector.get_contract_by_code`（`contract_selector.py:24-27`），查不到一律 `none()`；`FIELD_NAME_MAPPING` 补 `asset_storage_name` 模糊别名；`asset_storage` 失效映射保留作防御回退。
+  3. **`asset_storage_name` 走模糊侧（源码直证修正 v4 初稿的 exact 误置）**：`ScrapableAssetsSearch.vue:52-58` 是自由文本名称输入、`:100-104` 按名称渲染，走 `get_storage_by_code` 编码查询会恒空集；`Storage.storage_name` 字段存在（`models/storage.py:32`）。
+  4. `asset_view.py:221-246`：combine_search 收敛为一行调用共享解析（`_scoped` 与分页响应不变）。
+  5. 前端 `asset.ts:264-278`：补 `asset_current_status__in`/`asset_storage_name`/`asset_contract_code` 三可选 TS 键 + JSDoc（`asset_contract` 模糊 vs `asset_contract_code` 精确双键语义留痕）；`assetStore.cleanParams` 仅滤空值无键白名单，store 不改。
+- **验证记录（CT-4 先红后绿，现仓直证）**：
+  - 先红：`test_asset_selector.py::TestCombineSearchBF239` + `test_asset_view_api.py::TestCombineSearchBF239View` → `9 failed, 29 passed`（storage 直传 FieldError、`__in`/别名/5-3 未消费，失败面与预期对应）。
+  - 转绿：实现后 `38 passed`；补「asset_contract 模糊 vs asset_contract_code 精确双键并存不互斥」用例锁定语义差异。
+  - 回归面：`test_asset_selector.py + test_asset_view_api.py + test_asset_view_rbac.py` 共 `138 passed`（含 `test_combine_search_scoped:117` 行级隔离保持绿，`__in` 不绕过行级隔离）。
+  - 门禁：ruff check/format 全过；mypy（仓内口径）3 生产文件 0 错；文件/函数长度护栏 PASS（`asset_view.py` 497→482 逻辑行，净减 15）；`makemigrations --dry-run` No changes detected（零迁移）。
+  - 前端：`npm run type-check` exit 0；`useScrapableAssets.spec.ts + ScrapableAssetsSearch.spec.ts` 共 `13 passed` 零回归。
+- **编号说明**：登记前全仓重扫 `BF-244` 零命中；v4 方案原定 BF-239 已被 20261220 审查批占用（:12284 trace_id 兜底），顺延至 BF-244。
+- **关联**：20261221 审查报告 5-1（:128-130/:229）/5-3（asset_type_category 放行）/5-4（C 批 schema 契约，见 BF-245）；BF-209（combine_search 无条件空集 + 模糊精确 AND 先例，`test_asset_selector.py:429`）；`StorageSelector.get_storage_by_code`/`ContractSelector.get_contract_by_code`（现成 fail-closed 查询）；CT-4（先红后绿）；CT-7（CI 权威）；DR-1（白名单单源）；DR-5（行数红线，View 解析外置）；OS-5（文档与运行时一致，C 批承接）。
+- **残余**：`asset_type_category` 经 View 放行后生效（5-3 闭环，selector 分支零改动）；`asset_storage` 精确分支主要服务 API/历史调用方（现有前端扁平搜索栏不含该键，分组端点用 `asset_storage_recordcode`）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-22*
+
+---
+
+## BF-245【已关闭】三查询 action OpenAPI 契约双向失真订正（20261221 审查发现 5-4 P2，独立批次一次重导）｜来源：资产管理系统全仓审查报告20261221.md 第 5 类发现 5-4
+
+- **发现日期**：2026-12-22
+- **严重级别**：中（P2，文档失真——运行时正确但 OpenAPI 声明错误，1595+ 用例全绿下长期存在，坑未来接入方与生成客户端）
+- **证据链（逐行直读核实）**：
+  - 三 action（`combine_search`/`search_assets`/`search_available`）手工读 `request.query_params`、不跑 `filter_queryset`，spectacular 自动发现产出「零参数 + 单对象 `AssetDetail` 响应」——与运行时（消费多键、返回分页列表）双向失真。
+  - 基线实证（重导前）：三端点 `parameters: []`、响应 `data.$ref = AssetDetail`（单对象）；运行时实为 `paginate_queryset` 分页 + `AssetListSerializer`/`AssetDetailSerializer` many=True。
+  - BF-049/BF-050 同类：「运行时正确、OpenAPI 失真」不会让既有测试变红（既有测试断言 HTTP 行为，没人断言文档）。
+- **根因**：三 action 无 `@extend_schema` 声明，spectacular 对自定义 action 的自动推断（`_is_list_view` 启发式 + filter_backends 发现）与手工读参运行时不符。
+- **修复方案（2026-12-22 拍板，per-action 声明 + 一次重导）**：
+  1. **前置拆 mixin**：三查询 action 连同 `@action` 迁入新 `views/_asset_search_mixin.py`（仿 `_mixins.py` 先例），`AssetViewSet` 继承。DRF 对继承的 `@action` 照常注册路由，`assets-combine-search` 等 route name 不变；`asset_view.py` 逻辑行 482→435（净减 47，为 DR-5 红线留余量）。路由零回归 `68 passed`。
+  2. 新建 `apps/assetmanagement/schemas/`（含 `__init__.py`）+ `asset_action_schemas.py`：共享声明常量，参数集从 `combine_search_params` 白名单单源驱动（DR-1）。**per-action 序列化器映射（不可一刀切）**——combine_search→`AssetListSerializer(many=True)`（列表投影）、search/search_available→`AssetDetailSerializer(many=True)`（详情投影，search_available 经 `get_serializer_class` 默认分支 `asset_view.py:119-126`）。声明错投影 = 从「单对象失真」修成「投影失真」，仍违 OS-5。
+  3. 三条硬约束（BF-049/BF-050 教训）：`filters=False`（三 action 不跑 filter_queryset，自动 FilterSet/Search/Ordering 发现产幽灵参数，`get_asset_by_name` 基线 :1853-1905 反例实证）；禁 `ForceFilterDiscoverySchema`（`core/schema.py:74-147`，只开 filter_backends 发现，对手工读参 action 同产幽灵）；不手写信封（分页响应经 `CustomPageNumberPagination.get_paginated_response_schema` `core/pagination.py:85-109` 自带 code/message/data 全信封，`envelope_postprocessor` 对已信封判跳过，手写会双重包裹）。
+  4. 单值 `asset_current_status` 显式 `enum=Asset.AssetStatus.values`（实测裸 STR 声明不自动带 enum，与 filter_backends 自动发现的 ChoiceField 路径不同）；`asset_current_status__in` 声明 `OpenApiTypes.STR` + 描述（逗号分隔 string，非 enum 数组——声明 enum 会诱导客户端传单元素数组与运行时 split(',') 失真）。
+  5. 新建 `core/tests/test_asset_openapi_contract.py`（OS-7 护栏，镜像 `apps/usermanagement/tests/test_employee_openapi_contract.py` + 根 `conftest.py:17-30` session 级 `api_schema` fixture）：正向参数集 == 共享白名单 ∪ {page, page_size}；反向幽灵参数（ordering/search/asset_*_recordcode）缺席；响应 per-action `$ref` 分别断言 `PaginatedAssetListList`/`PaginatedAssetDetailList` + `data.results.items.$ref` 分别 `AssetList`/`AssetDetail`；enum 断言用 `sorted(Asset.AssetStatus.values)`（spectacular 0.29 字母排序口径，与仓内先例 `test_filter_params_keep_enum_and_pagination_declared` 同口径）。
+- **验证记录（现仓直证）**：
+  - 护栏：`test_asset_openapi_contract.py` `13 passed`（正向 5 + 反向幽灵 3 + 响应投影 3 + 订正核心 1 + 分页 1）。
+  - 基线重导：`spectacular --format openapi-json --file api-schema-baseline.json --validate`；diff 审查（git HEAD 旧基线对比）**变更 URL 恰好 3 个（即三端点）、组件变更 0、无顶层键漂移**——OS-6 达标。
+  - 门禁：ruff check/format 全过；mypy（仓内口径）4 源文件 0 错；文件/函数长度护栏 PASS；`makemigrations --dry-run` No changes detected（零迁移）。
+  - 路由零回归：拆 mixin 后 `test_asset_view_api.py + test_asset_view_rbac.py` `68 passed`。
+- **实测口径留痕（本批新发现，供后人避坑）**：① `Paginated*` 组件是顶层 `$ref` 引用、组件本体内联 code/message/data 全信封属性，**无 `x-envelope` 标记**（x-envelope 只在内联信封 schema 上由 envelope builder 单点写入；分页组件走 `get_paginated_response_schema` 路径）——护栏 `_response_ref` 断言顶层 `$ref` 而非下钻 x-envelope。② spectacular 0.29 对 enum **按字母排序**——断言用 `sorted` 而非声明序。③ `filters=False` 经 `get_filter_backends()` 返回空列表（`drf_spectacular/utils.py:514-515`），只抑制 filter_backends 系参数；分页参数 `_get_pagination_parameters` 独立注入（`many=True` 使 `_is_list_view()` 为真 → page/page_size 自动出现）。
+- **编号说明**：登记前全仓重扫 `BF-245` 零命中；C 批为 v4 方案独立批次，顺延编号。
+- **关联**：20261221 审查报告 5-4；BF-049/BF-050（文档失真先例，本条同类收口）；BF-244（B 批白名单单源，本条 schema 参数集从其常量驱动）；OS-1~OS-8（`backend-business-rules.md:337-346`，本条落地 OS-5/OS-6/OS-7）；`core/schema.py:ForceFilterDiscoverySchema`（禁 opt-in 先例）；`core/envelope_schema.py:envelope_postprocessor`（信封单点）；`core/pagination.py:85-109`（分页信封自带）；CT-7（CI 权威，基线零漂移以 CI api-schema-check 为权威）；DR-1（白名单单源）；DR-5（行数红线，拆 mixin 留余量）。
+- **残余**：PR 描述须注明响应从单对象改分页对象是**文档订正**（运行时一直分页），非破坏性变更；是否构成 M-3 破坏性变更以 CI oasdiff 判定为准。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-22*
+
+---
+
+## BF-246【待修复】合同编辑路径 TOCTOU 收口：无锁全字段回写 + 状态路径写先于锁 + contract_amount 编辑不触发重算 + contract_code 可写（发现 1-1/1-2 + 两项加固）｜来源：资产管理系统全仓审查报告20261221.md 第 3 类发现 1-1（:60-62）/ 发现 1-2（:64-66，:54 交叉引用）
+
+### 一、问题与定性（P2×2 + 加固×2）
+
+1. **发现 1-2（TOCTOU）**：纯编辑路径 `contract_view.py:164 → :180-185 _save_editable_fields` 走 `super().perform_update()`（:182）无行锁全字段回写——陈旧读快照可覆盖并发付款（付款端点 `contract_service.py:248` 行锁 + :276 定向写被整列回写抹掉）。状态变更路径 `:170 super().perform_update()` 写先于 `:172 update_settlement_status`（:371）取锁，同型缺口。
+2. **发现 1-1（重算盲区）**：`_save_editable_fields` 触发条件仅 `settlemented_price`（:183），编辑 `contract_amount` 后 `amount_unpaid` 滞留旧口径（`payment_record.py:99-100` 上限口径依赖 contract_amount）。
+3. **加固 1（contract_code 可写）**：`base_model_serializers.py:241` contract_code 在 fields、:265 仅 `required: False`，未入 read_only_fields(:270)——更新载荷可篡改合同编码。该类未挂 StrictUnknownFieldMixin(:22，仅 asset 类使用)，前端旧载荷带 contract_code 被静默忽略（收紧后行为可预期）。
+4. **加固 2（金额字段纵深缺失）**：paid_record/amount_paid/amount_unpaid 仅序列化器 read_only(:270) 单层防护，程序化直调 Service 无卡口。
+
+### 二、处置方案（三方复核收敛后冻结，独立函数方案拍板）
+
+- 新建 `apps/assetmanagement/services/contract_update_service.py`：独立函数 `update_contract_fields(contract_code, validated_data, *, operator_jobcode, operator_name)`，`@transaction.atomic` 包裹，七步：①`ContractSelector.get_contract_for_update`（contract_selector.py:39-46 → core/locks.py:45 lock_row_or_409，锁超时 409）锁内重读实例，绝不接收 View 旧 serializer.instance；②客户端金额字段防御断言（`{paid_record, amount_paid, amount_unpaid} & 客户端键` 非空 → FORBIDDEN_UPDATE_FIELD；重算产生的金额字段为服务端合法写入不受此断言约束）；③仅 setattr 请求中出现的键；④contract_status 白名单校验（INVALID_CONTRACT_STATUS，对齐 contract_service.py:365-367）+ 内联 ContractFSM.transition（INVALID_CONTRACT_TRANSITION，对齐 :380-381）；⑤重算触发改 `status_changed or {settlemented_price, contract_amount} & 键`，同实例 `_recalc_paid_amounts`，不调 validate_payment_ceiling（上限豁免口径沿用 contract_payment_guard.py:19 记载，不动）；⑥version+1 普通赋值 + 定向 save(update_fields=[键..., version, updated_at, 条件追加 contract_status/amount_paid/amount_unpaid])；⑦状态实际变更调审计 helper。
+- **依赖单向（零成环）**：`_log_contract_status_update` 定义在 contract_service.py（_recalc_paid_amounts 旁），新模块单向 import；不走 services/__init__.py:36 急切导入链的反向边。委托类方法方案已否决（contract_service ↔ 新模块成环 + __init__ 急切导入 = 启动期 ImportError）。
+- `contract_view.py perform_update` 单路径调新函数 + `serializer.instance = 返回实例` 回填（否则 test_contract_view_api.py:490-513 响应断言必红）；删 `_save_editable_fields`(:180-185)、:169-178 事务块、:7 未用 transaction import（全文件仅 :7/:169 两处引用已核实）。独立端点 `update_settlement_status`（:260-275）零改动。
+- `update_settlement_status` 保留公开、不删不标 deprecated（生产调用面仅 view:268 独立端点；测试 6 处依赖）。
+- `base_model_serializers.py`：read_only_fields(:270) 追加 contract_code，删 :265 extra_kwargs 行（避免 read_only + required 混淆）。
+
+### 三、口径留痕（防后人误标）
+
+1. **行锁点/写点行号订正**：contract_service.py 行锁点 = :248/:371/:408/:528/:577（get_contract_for_update 调用），定向写点 = :276/:385/:414/:547/:597（save(update_fields=...)）——文档引用按此，勿把写点误标为锁点。
+2. **version 普通赋值禁 F() 的理由**：行锁已持有不会丢更新；F() 会让内存实例暂存 CombinedExpression，而 `refresh_from_db()`（原 :185）只在重算触发时执行，纯编辑响应会序列化出表达式对象。`Contract.version`（models/contract.py:117，default=1）此前零使用（审查报告 :65 同证），本批启用为普通递增列；合同测试无 version 断言（version 断言全在 asset 侧 test_asset_version_lock.py 等，无冲突）。
+3. **487 逻辑行出处订正**：活账本 :12440 为 BF-242 条目追记「check_file_length_guard.py --print contract_service 487（AST 逻辑行口径）」——DR-5 红线 500 余量 13，故新逻辑独立成模块而非塞入 ContractService 类。
+4. **测试必须 PG**：pytest.ini:2 默认 config.settings.development；test.py 下 SQLite select_for_update 是空操作——回归一律 `pytest --ds config.settings.test_postgres`，并发用例沿用 requires_row_lock（test_contract_payment_lock_and_settlement.py:24-27）守卫。
+5. **并发编排用 Event 而非 Barrier**：Barrier 只保证到达同步点、不保证先后——「编辑读旧值 → 付款提交 → 编辑写回」需 Event 精确编排（edit_read/pay_done 双 Event）。
+
+### 四、测试方案（CT-4 先红后绿）
+
+扩展 test_contract_payment_lock_and_settlement.py：Event 编排并发用例（断言 contract_name 与 amount_paid 双保留；红态以 stale 全字段回写演示覆盖）+ 版本递增 1→2 落库 + contract_code 忽略 + contract_amount 重算屏障 + FORBIDDEN_UPDATE_FIELD 直调断言。test_contract_view_api.py / test_contract_service.py 零改动（回归屏障）。验证：manage.py check（导入图无环实证）→ PG pytest 三文件 → --cov → ruff/format/mypy --strict → 行数护栏两文件 ≤500 → makemigrations 零变更 → api-schema-baseline 重导 diff 仅预期 contract_code readOnly 标记变化（超预期即停）。
+
+### 五、编号说明与关联
+
+**编号说明**：登记前重扫 `^## BF-24[0-9]`——**BF-243 已被占用**（:12464 采购单价快照泄漏，已关闭），BF-244（:12493）、BF-245（:12524）亦已登记关闭；BF-246 全仓零命中，无撞号。冻结方案原定 BF-243 系登记时点证据过期，按现场证据顺延 BF-246（用户约束「登记前重扫防撞」的既定处置路径）。
+
+**关联**：20261221 审查报告发现 1-1/1-2（:60-66，:54 交叉引用）；BF-092/I-4（行锁与定向写先例，:248/:276 同型）；BF-092/I-10（状态路由先例，P1-01）；BF-235（上限豁免口径，contract_payment_guard.py:19）；BF-242（487 逻辑行追记 :12440）；BF-053（_recalc_paid_amounts 单一实现 :76）；DR-1（FSM/审计/重算单实现，helper 抽取防双源漂移）；DR-5（行数红线，独立模块）；CT-4（先红后绿）；CT-7（CI 权威）；OS-6（schema diff 边界）。
+
+**残余**：无跨批依赖。零 schema 变更、前端零改动、零迁移（CT-6 不适用）。
+
+*登记人：AtomCode ｜ 状态：【待修复】，2026-12-22*
