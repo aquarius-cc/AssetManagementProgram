@@ -12759,3 +12759,50 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 - **修复（子模块 f082039）**：注释层 `field: search→keyword` + note 对齐 schema 描述「关键词（宽口径模糊搜索）」；`--write` 同步生成文档 105/105 区域；`--check` 复验「文档与真值一致」转绿。生成文档 diff 仅 1 行（search→keyword），零意外漂移。父仓 gitlink 跟进 f082039。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-23*
+
+---
+
+## BF-250【已关闭】权限声明双源清理（发现 1）+ EmployeeDetailSerializer 全字段只读（发现 4）+ mark_broken/lost 透传 user（发现 5）｜来源：20261223 全仓审查三 P3 发现收口
+
+### 一、问题与定性
+
+三项 P3 发现，均「运行时正确但声明面/防御面存在缺口」，零越权实证：
+
+- **发现 1（垂直·权限声明双源）**：覆写 `get_permissions()` 的 ViewSet 上，`@action(permission_classes=...)` 内联声明永不生效——DRF `check_permissions` 只读 `self.permission_classes`/`get_permissions()`，而本仓管理面 ViewSet 的 `get_permissions()` 统一走 `core/permissions.py:251-282 resolve_viewset_permissions`（不读 `self.permission_classes`）。5 处内联声明与 `get_permissions()` 实际门槛一致，暂无越权，但属双源误导。
+- **发现 4（字段·只读缺口）**：`EmployeeDetailSerializer` 用 `fields="__all__"` 但 `read_only_fields` 仅覆盖 4 字段（id/recordcode/employee_jobcode/employee_department），`role`/`auth_user`/`is_deleted`/`is_active` 等敏感字段可写——当前全仓引用均为响应序列化，无实际越权，但误用于写路径即成提权面（「未上膛的枪」，OP-11 先例口径）。
+- **发现 5（行级·BEQ-02 跳过）**：`mark_broken`/`mark_lost` View 调用未透传 `user`，服务层 `asset_lifecycle_mixin.py:132-133` 的 `AssetSelector.ensure_asset_visible(asset, user)` 行级校验被跳过（`user is None` 短路），仅靠 View `get_object()` 兜底——非可利用，但与同文件 `found_and_return`（已传 `user`）不对齐。
+
+### 二、修复内容（三项，零行为变更）
+
+1. **发现 1**：删除 5 处失效内联 `@action(permission_classes=...)`——`authusermanagement/views.py` `list_active`、`recycle_asset_view.py` `cancel_recycle`/`reissue`、`out_asset_view.py` `cancel_outasset`、`employee_query_actions.py` `global_search`；`employee_query_actions.py:27` 同步移除已无使用点的 `permissions` 导入（全文件 `permissions.` 仅原 :200 一处命中，已核实）；4 处 `get_permissions()` docstring 追加「本方法为权限唯一裁决点，新增 action 禁止内联 permission_classes」措辞（沿用 `asset_view.py:112-114` M-22-F10 先例）。运行时等价：原内联声明本就不生效，删除后各端点仍由 `get_permissions()` 返回同一权限类。
+2. **发现 4**：`employee_serializers.py` EmployeeDetailSerializer Meta 换 19 字段显式白名单（与 `api-schema-baseline.json` EmployeeDetail properties 逐字同序）+ `read_only_fields = fields`（全字段只读）；保留 M-03 三读路径注释与 BF-165 WAI 锚点；同步 6 处注释/文档 `__all__` 字面（`employee_serializers.py:48`、selectors.py:157、tripwire 测试文件头 docstring、All_Fields_details.md、资产数据字典.md——仅描述文案，不改 tripwire 断言）。禁止 `fields="__all__"` 与 `read_only_fields = fields` 混用（DRF 对字符串 read_only_fields 抛 TypeError）。
+3. **发现 5**：`asset_view.py` `mark_broken`/`mark_lost` 两处 `AssetService.mark_asset_*` 调用补 `user=request.user`（与 `found_and_return` 对齐）。Service 侧零改动：`asset_lifecycle_mixin.py:184/:219` 已有 `user: Any | None = None` 签名，:132-133 BEQ-02 校验就绪。
+
+### 三、先红后绿证据（CT-4）
+
+- **Step 1.1 权限单源**：新建 `core/tests/test_viewset_permission_single_source.py`，5 个参数化用例（文件路径+方法名定位，避免两处 `url_path="cancel"` 撞名；AST 解析 `@action(...)` 关键字，扫描并集 `apps/**/views*.py ∪ apps/**/views/**/*.py`）。补丁前 **5 failed** → 补丁后 **5 passed**。
+- **Step 1.2 serializer 只读**：新建 `apps/usermanagement/tests/test_employee_detail_serializer_readonly.py`（19 字段序基线快照 + 全 `read_only is True` + 写路径 `validated_data == {}` 参数化 5 例）。补丁前 **8 failed** → 补丁后全绿。
+- **Step 1.2 mark 透传**：`test_asset_view_api.py::TestMarkBrokenLostRBAC` 新增 2 用例（`mock.patch.object(wraps=...)` 断言 `spy.call_args.kwargs["user"] is user`）。补丁前 **2 failed**（kwargs 无 user）→ 补丁后全绿。
+- **Step 3 常绿守卫**：补丁绿后向同文件追加全量扫描用例（`@action` 总数 > 0 且均无内联 permission_classes）→ **直接绿**（6 passed）。不在补丁前放入，避免红灯数变 6。
+- **定向回归合集**：`test_employee_detail_serializer_readonly.py + test_viewset_permission_single_source.py + TestMarkBrokenLostRBAC + test_employee_phone_tripwire.py` → **23 passed**。
+
+### 四、schema diff 边界与门禁结论（本地中间量，权威以 CI 为准 CT-7）
+
+- **重导**：`spectacular --format openapi-json --file api-schema-baseline.json --validate`。结构化核验：组件集/paths/字段序/description 全不变，无 `EmployeeDetailRequest`；**仅 EmployeeDetail 组件变化**——新增 10 处 `"readOnly": true`（is_active/is_deleted/employee_name/role/employee_status/employee_phone/employee_location/employee_description/sort_order/auth_user），随字段转只读省略 5 处约束键（maxLength/maximum/minimum），required 新增 7 个只读字段条目。
+- **对照实验（零漂移口径）**：HEAD 基线 vs HEAD 代码全新重导本就不一致（EmployeeDetail 存在 10 字段 readOnly 缺失 + 7 required 条目缺失的**既存基线陈旧漂移**，与 BF-249 残余「合同域基线欠账」同型的历史欠账）；本批重导后 **基线与补丁后代码生成态逐字节一致**（`baseline == fresh generation` 为 True），既漂移一并消除。spectacular 23 errors（6 unique）为既存 APIView graceful fallback，与本批零关联（BF-249 :12741 已登记同口径）。
+- **BF-249 教训防御**：`generate_api_field_reference.py --check` → 「文档与真值一致，无需同步」（本批未改参数名，注释层零漂移）。
+- **门禁组**：ruff check / ruff format --check / C90（mccabe=10）/ mypy --strict（251 文件 0 错）/ BR-4 函数长度 / BR-6 文件长度 / 重复不变量护栏全 PASS。覆盖率三档：全仓 `--cov-fail-under=80` → **92.72%**（3320 passed）；`apps.assetmanagement.services --cov-fail-under=90` → **98.12%**；`apps.usermanagement.services --cov-fail-under=90` → **97.94%**。波及面回归：发现 1 三 ViewSet 相关模块（recycle/out_asset view_api + out_asset_rbac + authusermanagement 全模块）**159 passed** 零回归。
+- **零迁移**：`makemigrations --check --dry-run` → No changes detected；状态机路径/FSM/Service 层零改动；employee_phone 三读路径明文口径不变。
+- **执行期教训（留痕）**：Django 测试库同名（`test_asset_management_backend`）——两个 pytest 任务并行会互相 DROP/CREATE 争抢致大批 setup errors（本批实证 2711 errors，全为库冲突非代码问题）；覆盖率/回归任务必须串行执行。
+
+### 五、编号说明与关联
+
+**编号说明**：登记前重扫——活账本最新为 BF-249（:12711），BF-250 未占用；complete-patterns.md 最新 A-79，本批登记 **A-80**（A-79 与 D-4 之间）。
+
+**关联**：BF-249（前置批次，基线重导与 api-doc check 教训）、BF-165（员工手机号 WAI 口径，tripwire 断言不动）、BF-181/M-22-F10（asset_view.py:112-114 内联权限删除先例）、OP-11（asset_crud_serializers.py:184-188 全字段只读先例）、DR-1/DR-5（权限裁决单源）、CT-4（先红后绿）、CT-7（CI 权威）。
+
+**遗留（本批不动，登记于此）**：① `asset_management_backend/docs/All_Fields_details.md:600` 与 `asset_management_backend/docs/资产数据字典.md:698` 的「Employee 不继承 BaseModel，没有 is_active/created_at/updated_at」存量失真（Employee 实际继承 BaseModel，:176）——描述与模型不符，属历史失真，待后续文档批次统一订正；② G-10 CI 护栏本批未落地（拍板：不新增 CI 护栏），防回潮唯一机制为 `test_viewset_permission_single_source.py` pytest 层守卫；③ BF-249 残余「合同域 contract_code readOnly 化基线欠账」仍待后续批次（本批重导未涉及合同域，零关联）。
+
+**残余**：零迁移、零状态机路径改动、零对外响应结构破坏、Service 层零改动、不改 employee_phone 明文口径与 BF-165 WAI 绊线断言、不改 scripts/check_duplicate_invariants.py / ci.yml / backend-business-rules.md 条文。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-23*
