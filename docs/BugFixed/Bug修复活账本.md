@@ -12613,3 +12613,48 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 - **教训登记**：本批「本地门禁通过 ≠ CI 通过」——CI 门禁集比本地验证矩阵宽（C90 圈复杂度、变异测试、全量覆盖率分母）。后续批次验证矩阵须显式补 `ruff check . --select C90 --config lint.mccabe.max-complexity=10` 一项，防同类红。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-22*
+
+## BF-247【已关闭】trend 日期范围校验缺失/单边静默回退 + 4 处 isoformat() 输出 +00:00 时间契约收口（发现 2-1/2-2 + 发现 3/4-2）｜来源：20261222 审查发现 2-1/2-2（trend 校验）与发现 3/4-2（时间契约），批次 3 冻结计划执行
+
+### 一、问题与定性
+
+1. **发现 2-1（trend 校验缺失）**：`dashboard_view.py` trend action 原实现（:101-108）对 start_date/end_date 零校验——非法日期串透传 `date.fromisoformat` 抛 ValueError 未处理 → 500；紧凑格式 20260101（Py3.11+ fromisoformat 放行）静默接受；start > end 透传 Selector 产生空集 200；无跨度上限，超大区间逐日循环无兜底。
+2. **发现 2-2（单边静默回退）**：原 :103 `if start_date and end_date` ——仅传一侧参数时静默回退 days 模式（默认 30 天），用户意图被吞、无错误提示；空串同病。
+3. **发现 3/4-2（时间契约 +00:00）**：4 处生产代码 `isoformat()` 输出 UTC +00:00，与根级 §3 日期时间格式契约（业务时区 +08:00）不符：`services/payment_record.py:49`（付款记录 created_at 缺省）、`core/audit_log_views.py:71`（审计 operation_time）、`apps/notification/services/notification_service.py:47`（sync WS 载荷 created_at）、`:253`（async WS 载荷 created_at）。取证：`timezone.now().isoformat()` 实测输出 `+00:00`（2026-12-22），触发修复分支；settings TIME_ZONE=Asia/Shanghai + USE_TZ=True（base.py:166-168）。
+
+### 二、处置方案（冻结计划执行，13 文件 = 2 新建 + 11 修改）
+
+- **单源工具**：新建 `utils/datetime_utils.py::isoformat_cst(value=None)` —— value 缺省取 `timezone.now()`，经 `timezone.localtime(value).isoformat()` 输出 +08:00 ISO 8601 串（DR-4/DR-1 单一实现；与 `utils/payment_record.py:65` make_aware +08:00 口径同源；只改偏移表示不改 UTC 瞬时）。
+- **4 处生产替换**：payment_record.py:49（缺省分支）、audit_log_views.py:71、notification_service.py:47/:253（成对替换保持 async/sync WS 载荷一致）。`utils/payment_record.py:65` 不改。
+- **trend 校验收口（View 层）**：`_STRICT_DATE_RE` 严格正则（拒空值/20260101 紧凑格式，带 `# AI_REVIEW_NEEDED: regex validation required` AR-2 标注）+ `_parse_strict_date`（fromisoformat 二次拒非法日历日如 2026-02-30）+ `_parse_trend_date_range`（两参数均缺席 → None 走 days 模式；单边 → 400；重复传参 → 400；start > end → 400；跨度 > 366 → 400）；trend action 解析失败统一 `error_response` 400。days 模式 `_parse_int_param(..., 30, 365)` 不变。
+- **Selector 层兜底**：`MAX_TREND_SPAN_DAYS = 366` 模块常量（View 400 阈值与兜底同源）；`get_asset_trend` 查询前逆序（start > end）直接返回 []、跨度超限钳位 range_end = range_start + 366 天；逐日 while 改有界 for（条目数 ≤ 367，防绕过 View 直调 Selector 时无界循环）。
+- **3 行断言基准同步（拍板①）**：test_payment_record_builder.py:33/:162、test_notification.py:504 由 `xxx.isoformat()` 同步为 `isoformat_cst(xxx)`——比较仍保持动态，不固定具体偏移值。
+- **新增测试**：`utils/tests/test_datetime_utils.py` 4 例（缺省 +08:00/patch 兼容/UTC 转换/双偏移等价+保真）；`test_audit_log_api.py::test_operation_time_is_cst_and_same_instant`（详情端点 +08:00 结尾且与库值同一瞬时）；test_dashboard_view_api.py TestDashboardTrend +9 例（单边×2/空串/非法串/非法日历日/紧凑格式/逆序/跨度 367→400/跨度 366→200 且 367 条目）；test_base_selector.py +2 例（10 年区间钳位 ≤367/逆序返 []）。
+
+### 三、口径留痕（两项拍板 + 对抗审核）
+
+1. **拍板①（2026-12-22）**：3 处动态断言基准同步为 `isoformat_cst()`，比较仍保持动态——防后人误标为「固定偏移断言」。
+2. **拍板②（2026-12-22）**：span = (end − start).days ≤ 366 放行（最多 367 个日条目），> 366 返回 400——367 条目为闭区间语义（首尾皆含），非 off-by-one。
+3. **对抗审核-动态断言冲突**：builder 测试 patch `django.utils.timezone.now` 后 `isoformat_cst(fixed)` 与生产 `isoformat_cst()`（内部同 patch 点）输出一致，冲突已由拍板①解决；`timezone.localtime(显式值)` 不依赖 now()。
+4. **对抗审核-历史 JSON 双偏移兼容**：历史 paid_record JSON 内 created_at 存在 +00:00 与 +08:00 双形态，`test_dual_offset_inputs_equivalent_and_cst_preserved` 以 `datetime.fromisoformat` 双串相等断言锁定解析兼容；不改历史数据与解析逻辑（冻结边界）。
+5. **对抗审核-C90**：trend 校验拆 `_parse_strict_date`/`_parse_trend_date_range` 两纯 helper + action 内单 try/except，C90 ≤ 10 实测通过（BF-246 教训「本地门禁须显式含 CI 同款 C90」已纳入验证矩阵）。
+6. **0025 迁移测试不受影响**：test_migration_0025_backfill.py 两处 created_at 断言（:427/:538）均走显式 recorded_at 保真分支，不触 :49 缺省分支（登记前已排查）。
+
+### 四、验证与证据（现仓直证，本地中间量，权威以 CI 为准 CT-7）
+
+- **定向 pytest（7 文件）**：`test_dashboard_view_api.py + test_base_selector.py + test_payment_record_builder.py + test_payment_record_parser.py + test_notification.py + test_audit_log_api.py + test_datetime_utils.py` → **195 passed**（首跑 64.00s；行尾修复后复跑 112.07s 仍 195 passed）。既有 test_trend_date_range（10 天）与 test_trend_date_range_fallback_to_days 零改动保持绿。
+- **护栏**：check_file_length_guard.py --print → 最大 500（contract_service.py 既有贴线，本批最大新增文件 dashboard_view.py 130 逻辑行）；check_function_length_guard.py → [PASS] 0 处超长。
+- **静态门禁**：ruff check . → All checks passed；ruff C90（--select C90 --config lint.mccabe.max-complexity=10）→ All checks passed；ruff format --check . → 528 files already formatted；mypy . --strict → Success: no issues found in 251 source files。
+- **覆盖率**：本地未跑、以 CI 为权威（CT-7，不虚报数字）。
+- **改动面（13 文件）**：新建 utils/datetime_utils.py、utils/tests/test_datetime_utils.py；改 payment_record.py / audit_log_views.py / notification_service.py / test_payment_record_builder.py / test_notification.py / test_audit_log_api.py / dashboard_selector.py / dashboard_view.py / test_dashboard_view_api.py / test_base_selector.py / 本账本。工作树其余改动（storage_view/authusermanagement/unregisteredasset/json_formatter 等）属此前批次遗留，非本批，未触碰。
+- **行尾纪律**：新文件与仓库约定对齐 CRLF；edit_file 插入行致 2 文件 LF 残留行经字节级核查修复（ruff format 报差异根因即此，非排序问题）。
+
+### 五、编号说明与关联
+
+**编号说明**：登记前重扫 `BF-247` 全仓——仅本批新增测试注释命中，账本零占用，无撞号。
+
+**关联**：20261222 审查发现 2-1/2-2（trend 校验）、发现 3/4-2（时间契约）；BF-053/BF-054（payment_record 单一实现与 payment_date 语义分离先例）；BF-246 教训（验证矩阵须显式含 CI 同款 C90，本批已纳入）；根级 §3 日期时间格式契约（+08:00 口径）；DR-1/DR-4（isoformat_cst 单源）；CT-7（CI 权威）；AR-2（regex validation required 标注）。
+
+**残余**：无跨批依赖。零 schema 变更（trend 未新增 @extend_schema 参数声明，OpenAPI 基线不重导）、前端零改动、零迁移、不改状态机/响应根结构/共享枚举、不改 days 模式上限。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-23*
