@@ -12705,3 +12705,51 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 **残余**：零 schema 变更、前端零改动、零迁移、不改缓存 TTL/键结构、不改 move/delete 业务语义。on_commit 回调异常语义保持现状（失败语义变更另立批次）。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-23*
+
+---
+
+## BF-249【已关闭】资产 schema 声明收口（5-5/5-6）+ 前端错误解析 4 实现收敛（1-5）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md §5/§1
+
+### 一、问题与定性
+
+- **范围**：5-5（资产列表 schema 声明收口）、5-6（get_asset_by_name 幽灵参数清理）、1-5（前端错误解析收敛）。显式注明：**5-4 已由 BF-245/OS-9 完成**（三查询 action schema 契约订正），本批不重做。
+- **严重级别**：中（P2，文档失真 + 前端错误提取缺失——运行时正确但 OpenAPI 声明错误 / 前端丢失字段级错误提示，1595+ 用例全绿下长期存在，坑未来接入方与生成客户端）。
+
+### 二、修复内容
+
+**后端（schema 声明收口）**：
+1. `asset_action_schemas.py`：导出 `ASSET_LIST_KEYWORD_PARAMETER = _query_param("keyword")` + `__all__`（复用既有构造器，描述取 `_PARAM_DESCRIPTIONS["keyword"]`「关键词（宽口径模糊搜索）」；常量导出本身零 schema 影响）。
+2. `asset_view.py` 三处：① 删 `SearchFilter` 导入与 `filter_backends` 中项（全文件无 `search_fields`，SearchFilter 纯空转）；② 类上方 `@extend_schema_view(list=extend_schema(parameters=[ASSET_LIST_KEYWORD_PARAMETER]))` 补 keyword 声明（OS-3「自动注入无法表达的语义」）；③ `get_asset_by_name` 的 `@extend_schema` 加 `filters=False`（5 幽灵参数 asset_current_status/asset_storage_recordcode/asset_type_recordcode/ordering/search 抑制，OS-9 同型；name path 参数与 responses 保留，page/page_size 不显式声明沿 :193 口径）。
+3. `test_asset_openapi_contract.py` 护栏扩展：① `PHANTOM_PARAMS` 改运行时单源推导 `{"ordering","search"} | (set(AssetViewSet.filterset_fields) - 白名单覆盖集)`（修正原硬编码 4 项与注释「五个幽灵」不一致 + 排除 combine_search 白名单已覆盖键防假阳性）；② 列表精确断言（filterset_fields ∪ {ordering, keyword} ∪ PAGINATION_PARAMS 且 search 缺席）；③ get_asset_by_name 精确断言（{name} ∪ PAGINATION_PARAMS + PaginatedAssetDetailList/AssetDetail）；④ 幽灵护栏参数化扩至 GET_ASSET_BY_NAME_URL（不含列表）。
+4. `api-schema-baseline.json` 重导：列表 search→keyword、get_asset_by_name 删 5 幽灵，响应/路径集/组件集零漂移。
+
+**前端（错误解析收敛）**：
+1. `SubmitBatch.ts`：删本地 `formatFieldMessages`/`formatAllFieldErrors` 双 helper，导入 `formatFieldErrors` 单源；`extractAxiosErrorMessage` 重写为信封/裸字段双路径（`code` 为 number 且有 `data` 键判信封 → `formatFieldErrors(record.data)`；裸字段错误 → `formatFieldErrors(record)`；泛化文案集合跳过；detail 数组「；」拼接保留）。
+2. `auth.ts`：模块级拆两纯 helper（`resolveLoginPayload` 非对象/数组 payload 防御 + `extractLoginErrorMessage` 非泛化 message > 信封/裸字段错误 > error.message > 兜底）消重圈复杂度（eslint complexity 25→<20，BF-246 C90 先例）；login catch 体收敛为两 helper 调用；不改 changePassword/logout。
+3. `SubmitBatch.spec.ts`：mock 改 async importActual 展开（全量替换 mock 会使新增 formatFieldErrors 导入为 undefined）+ beforeEach 重置 isApiError mock 防跨用例泄漏 + 信封字段错误红灯用例 + 裸泛化 message 回归屏障。
+4. `auth.spec.ts`：makeAxiosError 登录信封字段错误红灯用例（既有「凭证无效」「网络连接失败」用例保留为兼容回退回归屏障）。
+
+### 三、导出列口径关闭（历史待确认项）
+
+- `core/audit_log_views.py:197-206`、`apps/assetmanagement/views/operation_log_views.py:158-166` 导出列仅业务列（`operation_time` 为业务日志字段，非 created_at/updated_at 记录时间戳列）。
+- `core/excel_export/workbook.py:49-59` `coerce_excel_value` 已原地本地化格式化（`timezone.localtime(value).strftime("%Y-%m-%d %H:%M:%S")`，无 isoformat/无 +00:00）。
+- 该待确认项关闭，本批不改导出列。
+
+### 四、验证与证据（现仓直证，本地中间量，权威以 CI 为准 CT-7）
+
+- **后端定向**：`pytest core/tests/test_asset_openapi_contract.py apps/assetmanagement/tests/test_asset_view_api.py -q`（69 passed，CT-4 先红后绿：3 failed→69 passed）。
+- **OS-6 基线**：`spectacular --format openapi-json --file api-schema-baseline.json --validate`（EXIT=0，23 errors 均为既存 APIView graceful fallback 与本批零关联）；diff 仅两处路径（列表 +keyword/-search、get_asset_by_name 删 5 幽灵），响应 ref/路径集/组件集零漂移（等价 oasdiff JSON 结构 diff 留痕，oasdiff 未装按 BF-246 先例）；`makemigrations --dry-run` No changes detected。
+- **合同域既存漂移标注**：基线 diff 含 4 hunk 涉及 `contract_code` readOnly 化——属 BF-246 既存基线欠账（生产代码 3ec9e3f 已入库但基线未重导），非本批引入，按冻结方案「不修改/不回退无关脏文件，单独标注」。
+- **前端定向**：`npx vitest run src/utils/__tests__/SubmitBatch.spec.ts src/api/__tests__/auth.spec.ts`（34 passed，CT-4 先红后绿：2 failed→34 passed）；`npm run type-check`（vue-tsc --build EXIT=0）；`npm run lint:ci`（eslint 零错误，login 复杂度消重后 <20）；`npm run format:check`（prettier --write 后全绿）；`npm run test:coverage`（全量 EXIT=0）。
+- **CT-7 工具链**：requirements/dev.txt 声明版本与本地零漂移（mypy 2.1.0 / ruff 0.17.1 / pytest 9.1.1 / django-stubs 6.1.0 / djangorestframework-stubs 3.18.0 / types-channels 4.3.0.20260518 / drf-spectacular 0.29.0，Python 3.13.13）。
+- **本地实测为中间量，覆盖率/门禁结论以 CI 为准（CT-7）**。
+
+### 五、编号说明与关联
+
+**编号说明**：登记前重扫——A-78（complete-patterns.md:1390，批次 4 随 e6ebe8c 入库）与 BF-248（:12664，批次 4 随 1fa7c4a 入库）已被占用，按现场证据顺延 **A-79 / BF-249**（BF-246 :12590 先例口径）。complete-patterns.md 版本头/变更记录批次 4 遗漏（仍 v2.9.97），本批以 v2.9.98 一次 bump 补登。
+
+**关联**：BF-245（5-4/OS-9 三查询 action schema 契约先例）、A-79（complete-patterns.md，前端错误解析收敛模式登记）、审查报告发现 5-5/5-6/1-5；OS-6/OS-7（backend-business-rules.md:344-345，本批后端 schema 护栏同步落地）、OS-9（:347，filters=False + 白名单单源先例）；DR-1（PHANTOM_PARAMS 运行时单源）、DR-4（formatFieldErrors 工具归一单源）；CT-4（先红后绿）、CT-7（CI 权威）；BF-246 C90 先例（auth.ts 圈复杂度消重拆 helper）。
+
+**残余**：合同域 contract_code readOnly 化基线欠账（BF-246 生产代码已入库但基线未重导）待后续批次统一重导时一并收口，非本批范围。零迁移、不改运行期过滤/分页/响应结构/状态机/数据库字段、不改 formatFieldErrors/getErrorMessage 实现、不改 request.ts。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-23*
