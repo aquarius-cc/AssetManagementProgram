@@ -12752,4 +12752,10 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 
 **残余**：合同域 contract_code readOnly 化基线欠账（BF-246 生产代码已入库但基线未重导）待后续批次统一重导时一并收口，非本批范围。零迁移、不改运行期过滤/分页/响应结构/状态机/数据库字段、不改 formatFieldErrors/getErrorMessage 实现、不改 request.ts。
 
+### 六、CI 修正留痕（2026-12-23，BF-249 后续，CT-7 实证）
+
+- **CI 红（run 51288892837，「M-3 配套 - API 字段/枚举生成器同步核验」job）**：本批把资产列表 schema 参数 `search` 改 `keyword` 后，`api_field_annotations.json` 资产列表 endpoint 注释条目与生成文档 `API详细文档0608.md:1173` 参数表未同步——`generate_api_field_reference.py --check` 报「文档缺字段 keyword / 文档多字段 search」（差异即失败门禁）。
+- **根因**：schema 真值（api-schema-baseline.json）与人工注释层（api_field_annotations.json）双源，本批只改了 schema 侧与 View 声明，漏了注释层；生成文档由注释层渲染，连带失真。**教训**：改 schema 参数名须同批同步 `api_field_annotations.json` 对应 endpoint 条目并跑 `generate_api_field_reference.py --check`——该门禁在 ci.yml:195-212 `api-doc-generate` job，本地验证矩阵此前未含此脚本。
+- **修复（子模块 f082039）**：注释层 `field: search→keyword` + note 对齐 schema 描述「关键词（宽口径模糊搜索）」；`--write` 同步生成文档 105/105 区域；`--check` 复验「文档与真值一致」转绿。生成文档 diff 仅 1 行（search→keyword），零意外漂移。父仓 gitlink 跟进 f082039。
+
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-23*
