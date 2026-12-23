@@ -12457,6 +12457,12 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 
 **残余**：无。零迁移、零跨端契约、零 schema 重导、零规则升版。
 
+### 六、补提交留痕（2026-12-23，BF-242 收口缺口修复，CT-7 实证）
+
+- **CI 红实证（run 51101063829，backend-test job「整体覆盖率检查」step）**：`test_payment_record_builder.py::test_payments_null_form_untouched` FAILED——旧断言 `{"payments": null} == {"payments": None}` 撞已合入 HEAD 的归一生产代码（:70-71 `payments→[]`）。**根因**：本批「生产代码 1 处 + 测试 2 文件」中，生产代码已提交，但 :12431 登记的测试翻转（builder 翻转+参数化）与 e2e 自愈类（ceiling `TestPaymentsNullSelfHealing`）**漏提交滞留工作树**——CI 检出提交态 = 新生产代码 + 旧测试，必红；本地全绿正因工作树含 WIP。覆盖率本身 92.58% 达标，非阈值问题。
+- **补提交（子模块 8a9e082 / 父仓 722d606，铁律顺序子模块先推）**：两测试文件机械补齐（零新设计、零生产代码改动）——builder 翻转 `test_payments_null_form_normalized_to_empty_list` + 参数化 5 形态、ceiling e2e 自愈类。本地 **29 passed（PG）**；pre-commit 7 护栏全过。
+- **教训登记**：「生产代码与配套测试翻转必须同批提交」——本批 CT-4 先红后绿在工作树完成即翻牌，未核验测试侧是否入库；工作树 WIP 在本地全绿下掩盖提交态分叉。后续批次翻牌前须 `git status` 核验「本批登记的全部文件已 staged/committed」，防同类红。
+
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-21*
 
 ---
