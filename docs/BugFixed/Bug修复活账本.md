@@ -12658,3 +12658,50 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 **残余**：无跨批依赖。零 schema 变更（trend 未新增 @extend_schema 参数声明，OpenAPI 基线不重导）、前端零改动、零迁移、不改状态机/响应根结构/共享枚举、不改 days 模式上限。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-23*
+
+---
+
+## BF-248【已关闭】部门缓存失效延至 transaction.on_commit + repair selector 预加载复用 + DR-3 唯一性预检下沉（批次4/发现6 + 批次4/发现4 + DR-3 三主题合并）｜来源：20261221 审查批次 4（发现 2/4/6 收口）
+
+### 一、问题与定性（三主题合并登记）
+
+1. **批次4/发现6（部门缓存失效时机）**：`Department.save()` 钩子（models.py:95-105）与 `DepartmentService.move_department`（department_service.py:238/:275）原在 atomic 持锁期**同步**调 `_invalidate_ancestors_cache`/`invalidate_self_and_ancestors_cache`（查 Redis + 祖先链）——持锁期外部 IO 拉长锁窗口，且事务回滚时缓存已提前失效（误失效新值）。收口为 `transaction.on_commit(lambda: ...)`：提交后才失效、回滚时回调随事务丢弃。
+2. **批次4/发现4（repair selector 预加载）**：`RepairAssetSelector.get_queryset_for_user` 原裸 `filter(is_deleted=False)` 无预加载，retrieve 路径 N+1；复用既有 `with_asset_details()` 预加载 `asset_recordcode`/`operator_employee`（select_related）。
+3. **发现 2（DR-3 唯一性预检下沉）**：`EmployeeCreateSerializer.validate_employee_jobcode/phone` 与 `DepartmentBatchSortSerializer.validate` 原裸 `filter().exists()`/`filter().values_list()` 内联于序列化器；下沉至 `EmployeeSelector.exists_by_phone`（新增）/`exists_by_jobcode`（既有）/`DepartmentSelector.get_existing_codes`（新增），行为零变更（DR-3 取行/预检单源）。
+4. **发现 2-B 撤销**：`asset_crud_serializers.py:432` 原审查标注「Serializer 越层查询」实为委托 `AssetSelector.get_asset_detail_by_code`（:436），无越层查询，撤销登记。
+5. **登记不修（校验不对称）**：`EmployeeUpdateSerializer:131` 可写 `employee_phone` 但无 Serializer 唯一性校验；运行时由 `EmployeeService.update_employee` 的 `DUPLICATE_EMPLOYEE_PHONE` 映射兜底（test_employee_update_api.py:217-228/:321-340 直证 400 + 回滚），不构成 500 或越权，属校验不对称。若日后补 Serializer 校验，必须 `exclude(employee_jobcode=self.instance.employee_jobcode)` 排除自身，否则改姓名等不换手机号的 PATCH 会误报重号。
+
+### 二、处置内容（11 文件 = 7 生产 + 4 测试）
+
+- **生产（7）**：models.py（save 钩子 on_commit + recordcode/path 先 str() 收窄再入闭包，防延迟求值漂移）、department_service.py（move 两处 _invalidate_ancestors_cache 改 on_commit，闭包直绑 old_ancestor_codes 无需拷贝）、selectors.py（+exists_by_phone/+get_existing_codes 两 DR-3 下沉方法）、department_serializers.py + employee_serializers.py（裸 filter 改调 Selector）、repair_asset_selector.py（with_asset_details 预加载）。
+- **测试（4）**：test_department_cache.py（+captureOnCommitCallbacks(execute=True) 套 save 断言 + 三新用例：test_rollback_does_not_prematurely_invalidate_cache 回滚不提前失效 / test_atomic_no_synchronous_cache_query_inside_save(execute=False) 持锁期无同步查询 / test_commit_triggers_cache_invalidation_green_anchor 提交触发失效绿锚）、test_department_delete.py + test_department_service.py（delete/move 断言套 capture 执行回调）、test_batch_c_fixes.py（M-07 move 失效断言套 capture）、test_broken_lost_found_repair_selector.py（+select_related 预加载回归屏障断言）。
+
+### 三、口径留痕（防后人误标）
+
+1. **on_commit 与既有审计 on_commit 的区别**：audit_service.py:73 的 on_commit 是「主事务提交后异步落审计、失败仅计数不回滚」；本批缓存失效 on_commit 是「提交后才做外部 IO、回滚即丢弃」——同为 on_commit 但语义目的不同，勿混标。
+2. **闭包变量先收窄**：models.py 入闭包前先 `str(self.recordcode)`/`str(self.path)`（BF-215 mypy 收窄先例），防 lambda 延迟求值时实例字段已变。
+3. **测试必须套 capture**：on_commit 回调在非 transactional/未提交上下文不触发——断言缓存失效的用例须 `captureOnCommitCallbacks(execute=True)`，「测试绿但回调不触发」是典型假绿（test_department_cache.py docstring 已留痕）。
+4. **DR-3 下沉行为零变更**：exists_by_phone/get_existing_codes 与原内联 filter 语义逐字等价，仅位置下沉；零业务行为变化。
+5. **department_service.py:238/:275 闭包直绑**：`_collect_ancestor_recordcodes` 返回新 list，此后在 move_department 内仅被只读传入、零原地修改，无需额外 `list(...)` 拷贝。
+6. **on_commit 回调异常语义保持现状**：回调在 DB commit 后由 Atomic.__exit__ 执行，异常上抛使请求 500 但数据库已提交；本批不接入 capture_exception_safe，失败语义变更另立批次。
+
+### 四、验证与证据（2026-12-23 本地实跑，权威以 CI 为准 CT-7）
+
+- **定向 pytest（6 文件）**：116 passed, 7 skipped（SQLite 环境；CI 为 PostgreSQL 行锁/事务用例照常执行）。
+- **全量 pytest**：3266 passed, 3 failed（test_health_ready.py::test_probe_select1_runs_inside_atomic_block + scripts/tests/test_clear_database.py 两用例，均 SQLite 环境 psycopg/PG 专用测试误触，git stash 旧码同样复现，非本批引入）。
+- **覆盖率**：总 92.62% ≥ 80%；usermanagement services 97.76% ≥ 90%。
+- **静态门禁**：ruff check（All checks passed）/ ruff format --check（528 files already formatted）/ mypy --strict（Success: no issues found in 251 source files）/ C90 圈复杂度（All checks passed）。
+- **护栏**：check_file_length_guard.py --print 退出码 0（selectors.py 460 < 500）/ check_function_length_guard.py（PASS）/ check_duplicate_invariants.py（PASS）。
+- **迁移与 schema**：makemigrations --dry-run（No changes detected）；spectacular 与基线 diff 在 contract_code 字段，git stash 旧码同样复现，非本批引入（既存漂移）。
+
+### 五、编号说明与关联
+
+**编号说明**：登记前重扫 `^## BF-248`（:12664 占位条目已存在），本批更新为【已关闭】并补全验证证据。活账本最大号 BF-248。
+
+**来源报告**：20261221 审查批次 4（发现 2/4/6），报告文件 `docs/Review/资产管理系统全仓审查报告20261221.md:158-170` 存在。
+
+**关联**：BF-211（M-LAY-03 Department.save 反向调用 Service 先例）；BF-215（mypy recordcode 收窄先例）；BF-204（move 已是根 no-op 先例 :235）；M-07（descendants 缓存失效先例 test_batch_c_fixes）；BF-210（部门删除 delete_department 单一实现）；DR-3（取行/预检单源）；CT-4（先红后绿，on_commit 三态护栏）；CT-7（CI 权威）。
+
+**残余**：零 schema 变更、前端零改动、零迁移、不改缓存 TTL/键结构、不改 move/delete 业务语义。on_commit 回调异常语义保持现状（失败语义变更另立批次）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-23*
