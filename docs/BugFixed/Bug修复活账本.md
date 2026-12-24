@@ -12901,3 +12901,53 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 BF-251（编号撞号顺延先例 :12843）、BF-237（口径①谓词单源）、BF-249（schema 三源同步）、BF-250（A-80 G-10 vitest 层先例）、BF-243（快照泄漏同根）；DR-1（ContextVar 单源/查重入口单源/状态键单源）、OC-1（trace_id 全链透传）、OC-3（exception_type 日志口径）、CT-4（先红后绿）、CT-7（CI 权威）、BR-4（函数行数红线）。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-24*
+
+---
+
+## BF-253【已关闭】D-17 notifications 列表端点 OpenAPI 声明失真收口（零 query 参数 + 200 "No response body"，零运行时行为变更）｜来源：Rules_Fiels/Duplicate_Codes/complete-patterns.md D-17（:1641，重开条件「用户新指令」已满足）
+
+> **登记口径**：单批文档面收口（零迁移、零跨端契约变更、零前端改动、零状态机路径改动、零对外响应结构变化）；§1.3 无触发，§5.4 不触发沙盒期（OS-8 名单数字为既有口径同步非红线收紧，沿 v1.37/v1.38 先例）。编号登记前重扫：活账本最新 BF-252（:12855【已关闭】），BF-253 空闲。
+
+### 一、问题与定性
+
+`GET /api/v1/notifications/` 的 OpenAPI 声明与运行时双向脱节（OS-5 文档落后于运行时面）：运行时消费 6 个 query 参数（`is_read` / `notification_type` / `priority` / `keyword` 经 `NotificationQuerySerializer`，`page` / `page_size` 经 `CustomPageNumberPagination`）并返回 7 键分页信封，基线却声明零 parameters + 200 "No response body"。失真根源：`core/envelope_schema.py` `ENVELOPE_NO_BODY_OPERATIONS` 名单含 `v1_notifications_retrieve`，后处理器直接跳过；CI `api-schema-check` 只做 oasdiff breaking + 非破坏性漂移警告，无任何用例断言文档，OS-5~OS-7「文档==运行时」从未被执行。
+
+### 二、收口内容（方案 A：FBV → 显式带 pagination_class 的 APIView，零运行时行为变更）
+
+| # | 改动 | 要点 |
+|:--|:--|:--|
+| 1 | 新建 `apps/notification/schemas.py` | 文档侧单源：`NOTIFICATION_LIST_OPERATION_ID` 钉住 `v1_notifications_retrieve`（防命名翻转触发 oasdiff breaking）；`build_notification_list_parameters()` 从 `NotificationQuerySerializer().fields` 派生参数名/类型/required；enum 从 `Notification.NotificationType.values` / `Notification.Priority.values`（TextChoices）派生，沿 `asset_action_schemas.py:85` 先例——**enum 钉值域文档、运行时保持宽松「未知值返回空集不 400」，声明面不放宽/收紧运行时校验**；`is_read` 声明 boolean 并在描述说明 DRF 宽词表；未登记字段类型 fail-closed（`raise TypeError`） |
+| 2 | `apps/notification/views.py` FBV→`NotificationListView(APIView)` | `get()` 方法体逐行沿用（仅分页实例换 `self.pagination_class()`）；类属性 `permission_classes` + `pagination_class = CustomPageNumberPagination`；`@extend_schema(operation_id 钉住, filters=False, parameters=…, responses={200: NotificationSerializer(many=True)})`；`filters=False` 抑制全局 `DEFAULT_FILTER_BACKENDS`（`base.py:192-196`）search/ordering 幽灵；**不手写信封**——分页 7 键由 `CustomPageNumberPagination.get_paginated_response_schema`（`core/pagination.py:85-109` 覆写）单源生成 `PaginatedNotificationList`（手写即触发 envelope_postprocessor 双重包裹，OS-8）；不加 ResponseWrapperMixin；其余三条 FBV 不动 |
+| 3 | `apps/notification/urls.py:11` | `views.NotificationListView.as_view()`——URL 路径与 `name="notification-list"` 不变，`reverse()` 与前端 `src/api/notification.ts:37` 零影响 |
+| 4 | 名单 21→20 三处同步 | `core/envelope_schema.py:65` 删 `v1_notifications_retrieve` + `:52-54` 注释同步；`core/tests/test_openapi_envelope_contract.py:169` 断言 21→20；`Rules_Fiels/backend-business-rules.md:348` OS-8「21 条」→「20 条」（v1.38→v1.39 三点同步） |
+| 5 | 新建双向护栏 `apps/notification/tests/test_notification_openapi_contract.py` | 12 例，复用根 `conftest.py:17-18` session 级 `api_schema`；**组件名不硬编码**——仿 `test_asset_openapi_contract.py:60-69` 动态取 `$ref` 再下钻；断言全部权威源（禁硬编码字面量） |
+| 6 | 基线重导 + 翻牌 | `spectacular --validate` 双跑重导 `api-schema-baseline.json`；D-17 加法口径翻牌（complete-patterns v2.9.101）+ 本条目 + 根 AGENTS.md v3.8.7；`api-schema-batch4.json` 历史快照禁回写 |
+
+**护栏断言集（OS-7，正反双向）**：正向——参数集**精确相等**（`set(NotificationQuerySerializer().fields)` ∪ `{page, page_size}`，非子集）、`is_read` boolean、两 enum == `sorted(TextChoices.values)`、keyword 无 enum、200 有 application/json schema、`$ref` 以 `Paginated` 开头且组件存在、组件顶层 == `{code, message, data}`、data 键集 == `CustomPageNumberPagination().get_paginated_response_schema({})` 单源、`results.items.$ref` 组件属性集 == `set(NotificationSerializer().fields)`、operationId 与 security 稳定。反向（OS-5）——`limit`（BF-097 已移除）/ `search` / `ordering` 幽灵参数缺席、无 path 参数。反向（OS-8）——`_schema_is_envelope` 为 True 且 data 内无二次 code/message。
+
+### 三、拍板记录（规划线程多轮，2026-12-24 定稿）
+
+| 决策项 | 结论 |
+|:---|:---|
+| 编号 | **BF-253**——登记前重扫：活账本最新 BF-252（:12855【已关闭】），BF-253 空闲；BF-251 仍【进行中】（:12812）不影响 |
+| 工作区处置 | **C-2 改动先单独提交**（`aa89e0f` 父仓 + vue-assetmanagement 子模块），D-17 在双仓干净树开工（BF-251 开工闸门先例 :12847） |
+| enum 声明 | **声明 TextChoices enum**（沿 `asset_action_schemas.py:85+:57` 先例：enum 钉值域文档、运行时保持宽松「未知值返回空集不 400」、description 注明语义） |
+| 文档升版 | **随批双升版**：BBR v1.38→v1.39（三点同步）、complete-patterns v2.9.100→v2.9.101（头部 + D-17 收口追记） |
+| Paginated* 包裹裁决点 | **纯 APIView + pagination_class 即生效**（drf-spectacular 0.29.0 `AutoSchema._get_paginator()` 只读 `view.pagination_class`），无需回退 GenericAPIView 四件套——CT-4 首跑直证 |
+| [HALT] 审批依据 | 2026-12-24 用户结构化拍板三点（enum 取 TextChoices / C-2 先行 / 文档双升版）+ D-17 重开条件「用户新指令」已满足 |
+
+### 四、验证记录（CT-7 声明版本下，本地实测全部吻合）
+
+- **CT-4 先红后绿闭环**：补丁前新护栏 **9 failed**（零参数 + 无 body 断言，即 D-17 原失真形态）；实施后 **12 passed**（notification + envelope 契约合跑 128 passed）；两点破坏性复验——①临时删 `keyword` 参数声明 → `test_query_params_match_serializer_single_source` + `test_keyword_has_no_enum` **2 failed**；②临时把 `responses` 改回无 body → 响应侧 **5 failed**（含 `page`/`page_size` 随 `_is_list_view` 翻转消失的连锁，直证 responses 声明与分页注入联动）；两点恢复即 **12 passed** 全绿。
+- **基线五面直证（OS-6）**：`spectacular --format openapi-json --validate` 双跑一致；旧基线（HEAD 版）vs 新基线结构化 diff——**零 operation 移除/新增**、唯一变更 operation 为 `v1_notifications_retrieve`（新增 6 个 query 可选参数 + 200 补 body，均非破坏性）、组件只增 `Notification` / `PaginatedNotificationList`、路径零变更、顶层键零漂移。`oasdiff breaking` 预期 0（本地 oasdiff v1.29.1 二进制因 github.com 443 网络不可达未实跑，以结构化五面 diff 等效直证；CI `api-schema-check` job 将以 oasdiff 复核）。
+- **C-2 前置提交验证**：format:check / type-check / eslint / StatusTag+statusMapping 44 passed / check_duplicate_invariants PASS（本地实测，非 CI 基线 CT-7）。
+
+### 五、残留边界
+
+其余三条 notifications 操作（`read-all` / `unread-count` / `read`）仍声明 "No response body"（运行时分别为 `{count}` / `null` / `{marked_count}` 信封），**留 P2 批次**——名单 20→17 需用户另行批准扩大范围；本批范围内零迁移、无跨端契约变更、前端零改动。范围外另案：后端 `out_asset_view.py` `OUTASSET_STATUS_MAP` 死常量（C-2 批登记）待独立处理。
+
+### 六、关联
+
+D-17（complete-patterns :1641 登记锚）、BF-252（编号顺延先例）、BF-251（开工闸门先例 :12847）、BF-245（OS-9 落地先例）、BF-097（limit 移除）、BF-067（oasdiff 判据）；OS-5（双向红线）/ OS-6（校对义务）/ OS-7（契约护栏）/ OS-8（信封后处理）/ OS-9（共享白名单单源）；DR-1（单源）/ CT-4（先红后绿）/ CT-7（CI 权威）；`core/envelope_schema.py` / `core/pagination.py` / `apps/notification/{schemas,views,urls}.py`。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-24*

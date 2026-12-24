@@ -1,5 +1,5 @@
 # 重复代码模式活账本（Living Ledger）
-> **版本**：v2.9.100 | **最后更新**：2026-12-24 | **性质**：动态账本，取代 v1.0 静态清单
+> **版本**：v2.9.101 | **最后更新**：2026-12-24 | **性质**：动态账本，取代 v1.0 静态清单
 >
 > 本账本为"重复代码/重复实现"问题的唯一事实来源。凡新增/关闭/降级条目，必须在此登记并附证据与验证命令。
 >
@@ -1643,8 +1643,17 @@
 - **证据**：`asset_management_backend/api-schema-baseline.json:12237-12255`——`GET /api/v1/notifications/` 的基线声明**无任何 parameters**，而运行时实际接受 `is_read` / `notification_type` / `priority` / `keyword` 四个 query 参数；200 响应声明为 "No response body"，而运行时返回 `{"count","total_pages","page","page_size","next","previous","results"}` 分页信封（`core/pagination.py::CustomPageNumberPagination`）。**该端点 operationId `v1_notifications_retrieve` 本身即在 `core/envelope_schema.py:65` 的 `ENVELOPE_NO_BODY_OPERATIONS` 名单内**——该名单注释（`:52-54`）已自述「notifications/department/role 等待 P2 运行时批次逐个直证后显式 schema 化」，即仓内早已自知此面失真待收，本条正是该「待 P2 直证」事项在活账本的登记锚。
 - **范围界定**：四条 notifications 操作（`core/envelope_schema.py:65-68`）整体属「运行时未定态」类别（OP-09 阶段 0 实测留痕），其中**列表端点失真最实**——运行时消费四个 query 参数且返回分页信封，基线却零 parameters + 200 "No response body"；本条仅登记列表端点的两面失真，其余三条（`read-all` / `unread-count` / `read`）的 body 声明随 P2 批次直证一并处理，不在本条另立。
 - **候选修法（待立项）**：为该端点补 `@extend_schema(parameters=[...])` 与分页响应声明，并同步重导出 schema 基线；P2 批次直证时同步评估 OS-7（契约类端点必须有 schema 护栏 + 反向护栏）是否要求新增护栏。
-- **状态**： 待立项（未修） | **重开条件**：用户新指令。
-- **登记日期**：2026-12-20 | 来源：D-7 收口时对照基线发现 | 关联：OS-5 / OS-6 / OS-7（`backend-business-rules.md` §4.8）/ `core/envelope_schema.py:52-68` / D-7
+- **✅ 收口追记（2026-12-24，加法口径，上方原文不回写）**：本条经用户新指令重开（重开条件「用户新指令」已满足），以 **BF-253** 立项收口，零运行时行为变更（OS-5），方案 A = FBV → 显式带 `pagination_class` 的 APIView + `NotificationQuerySerializer` 单源生成参数声明 + 移除 no-body 名单条目 + 双向 schema 护栏 + 重导基线。
+  - **单一真源（DR-1 / OS-9）**：新建 `apps/notification/schemas.py`——参数名/类型/required 从 `NotificationQuerySerializer().fields` 派生；`notification_type` / `priority` 的 enum 从 `Notification.NotificationType.values` / `Notification.Priority.values`（TextChoices）派生，沿 `apps/assetmanagement/schemas/asset_action_schemas.py:85` 先例（enum 钉值域文档、运行时保持宽松「未知值返回空集不 400」——**声明面不放宽/收紧运行时校验**）；`is_read` 声明 boolean 并在描述中说明 DRF 宽词表。
+  - **视图改造（零行为变更）**：`apps/notification/views.py` FBV `notification_list` → `NotificationListView(APIView)`，`get()` 方法体逐行沿用（仅分页实例换 `self.pagination_class()`）；类属性显式挂 `pagination_class = CustomPageNumberPagination` 触发 spectacular 经 `CustomPageNumberPagination.get_paginated_response_schema`（`core/pagination.py:85-109` 覆写）生成 `PaginatedNotificationList` 组件——**分页 7 键信封单源不手写**（手写即触发 envelope_postprocessor 双重包裹，OS-8）；`@extend_schema(filters=False)` 抑制全局 `DEFAULT_FILTER_BACKENDS`（`config/settings/base.py:192-196`）的 search/ordering 幽灵参数；`operation_id` 显式钉住 `v1_notifications_retrieve`（防 FBV→APIView 命名翻转触发 oasdiff breaking）。**实测裁决**：纯 APIView + `pagination_class` 即触发 Paginated* 包裹，无需回退 GenericAPIView 四件套。
+  - **名单同步**：`core/envelope_schema.py` `ENVELOPE_NO_BODY_OPERATIONS` 21→20（移出 `v1_notifications_retrieve`，注释同步）；`core/tests/test_openapi_envelope_contract.py:169` 断言 21→20；`Rules_Fiels/backend-business-rules.md` §4.8 OS-8 行「21 条」→「20 条」（v1.38→v1.39）。
+  - **双向护栏（OS-7，CT-4 先红后绿）**：新建 `apps/notification/tests/test_notification_openapi_contract.py`（12 例，复用根 `conftest.py:17-18` session 级 `api_schema`）：参数集**精确相等**（`NotificationQuerySerializer().fields` ∪ `{page, page_size}`，非子集）、enum == `sorted(TextChoices.values)`、200 有 JSON schema（不再 "No response body"）、`Paginated*` 组件**动态 `$ref` 解析不硬编码组件名**、data 键集 == `get_paginated_response_schema({})` 单源、results 元素投影 == `set(NotificationSerializer().fields)`；反向：`limit`（BF-097 已移除）/ `search` / `ordering` 幽灵参数缺席、无二次信封、operationId 与 security 稳定。**先红后绿直证**：补丁前 9 failed（零参数 + 无 body 断言）；实施后 12 passed；两点破坏性复验——临时删 `keyword` 声明 → 2 用例必红、临时把 `responses` 改回无 body → 5 用例必红（含 `page`/`page_size` 随 `_is_list_view` 翻转消失的连锁），恢复即全绿。
+  - **基线重导（OS-6）**：`spectacular --format openapi-json --file api-schema-baseline.json --validate` 双跑一致；diff 范围五面直证（旧基线 HEAD 版 vs 新基线结构化 diff）：**零 operation 移除/新增**、唯一变更 operation 为 `v1_notifications_retrieve`（新增 6 个 query 可选参数 + 200 补 body，均非破坏性）、组件只增 `Notification` / `PaginatedNotificationList`、路径零变更、顶层键零漂移——`oasdiff breaking` 预期 0（本地 oasdiff 二进制因网络不可达未实跑，以结构化五面 diff 等效直证；CI `api-schema-check` job 将以 oasdiff v1.29.1 复核）。
+  - **验证命令**：`cd asset_management_backend && python -m pytest apps/notification/tests core/tests/test_openapi_envelope_contract.py --ds=config.settings.test -q`（预期 128 passed）；`ruff check . && ruff format --check . && mypy . --strict`；`ruff check . --select C90 --config lint.mccabe.max-complexity=10`；`python ../scripts/check_file_length_guard.py && python ../scripts/check_function_length_guard.py && python ../scripts/check_duplicate_invariants.py`；`python ../scripts/check_api_doc_consistency.py`；`python ../scripts/generate_api_field_reference.py --check`。
+  - **残留边界**：其余三条 notifications 操作（`read-all` / `unread-count` / `read`）仍声明 "No response body"（运行时分别为 `{count}` / `null` / `{marked_count}` 信封），**留 P2 批次**——名单 20→17 需用户另行批准扩大范围；本条范围内不含迁移、无跨端契约变更、前端零改动（URL 路径与 `name="notification-list"` 不变，`reverse()` 与 `src/api/notification.ts:37` 零影响）。
+  - **登记**：BF-253（活账本 `docs/BugFixed/Bug修复活账本.md`）；根级 `AGENTS.md` v3.8.7；`Rules_Fiels/backend-business-rules.md` v1.39。
+- **状态**：✅ 已关闭 | 关闭日期：2026-12-24 | commit：见 BF-253 活账本条目
+- **登记日期**：2026-12-20 | 来源：D-7 收口时对照基线发现 | 关联：OS-5 / OS-6 / OS-7（`backend-business-rules.md` §4.8）/ `core/envelope_schema.py:52-68` / D-7 / BF-253
 
 ---
 
