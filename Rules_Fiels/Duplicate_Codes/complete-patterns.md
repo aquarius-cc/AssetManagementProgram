@@ -882,6 +882,14 @@
   - `Format.ts`（recycled_pending/in_use/damaged/scrapped = 资产当前状态；原 `types/outasset.ts:47` 死副本已随 B-2 删除）
 - **判定**：不可合并，仅命名易混淆。建议后续重命名（如 `OUTASSET_RECORD_STATUS_MAP` vs `OUTASSET_ASSET_STATUS_MAP`）。
 - **阻塞原因**：重命名触及公共导出面，需批准；且需同步 types/outasset.ts 枚举语义。
+- **✅ 销项（2026-12-24，加法口径，不回写上方原文）**：登记时所述「双域」在收口前已不成立——B-2 死副本已删（bbccfbe，见本账本 :471-475），`OUTASSET_STATUS_MAP` 已收敛为 `ASSET_STATUS_MAP` 完全别名（P3-03，statusMapping.ts:53），active/returned/overdue 域在现前后端 8 态枚举中均无对应。故实际处置为**消别名 + 删冗余导出**（方案 A），而非原建议的双重改名：
+  - 删 `statusMapping.ts` 的 `OUTASSET_STATUS_MAP` 别名与 `getOutAssetStatusText/getOutAssetStatusTagType`（生产零消费，仅测试引用）；头注释同步。
+  - 删 `StatusTag.vue` 的 `'outasset'` mapType 分支；两处生产调用点（OutAssetDetails.vue / OutAssetBasicDetails.vue）改 `map-type="asset"`——两映射同源，渲染逐字不变。
+  - 删 `types/outasset.ts` 的 `OutAssetCurrentStatus` 别名 re-export（零消费者）——**supersede A-53/OP-14 的「导出名保留」口径**（彼时保留导出名系为注释指引，该注释已随本批改写）。
+  - `Format.ts` 头注释删 `getOutAssetStatusText` 死文档行（`:19` 的 ASSET_STATUS_MAP 系 import 消费非导出，原样保留）。
+  - 测试：`StatusTag.spec.ts` 原 outasset 弱断言（status:'pending' 不属 8 态）改写为 8 态 asset 断言（CT-4 回归锚）；`statusMapping.spec.ts` 删被删符号断言。
+  - 审批：§5.2 类公共导出面删除经用户批准（2026-12-24）。验证矩阵全绿（type-check / lint / format:check / test:coverage / check_duplicate_invariants.py PASS；本地实测，非 CI 基线 CT-7）。
+  - 范围外另案：后端 `out_asset_view.py` 的 `OUTASSET_STATUS_MAP` 死常量（OutAsset.OUTASSET_STATUS_CHOICES，实为出库前状态 2 值，全仓无引用）待独立登记。
 
 ### C-3. 错误码字符串与 BusinessCode 命名不一致（v1.7 修正）
 - **描述**：服务层 `error_code` 字符串（如 `INVALID_STATE_TRANSITION`/`ASSET_NOT_FOUND`）与 `BusinessCode` 常量（如 `INVALID_TRANSITION`/`ASSET_NOT_FOUND=1003`）命名不同但语义重叠。两套体系独立运作：`BusinessCode` 用于响应体 `code` 字段（现仅保留 `SUCCESS=0`），`error_code` 字符串仅用于批量操作 `fail_items` 日志（前端不消费）。——【2026-12-20 BF-234 订正：两套体系仍不合并（降级结论不变），但「仅用于批量 fail_items、前端不消费」半句已失准——单条 `data.error_code` 经 `exception_handler.py:64-71` 透传后为活跃消费面（VERSION_CONFLICT 判别），见 G-4 附表行双出口口径】
