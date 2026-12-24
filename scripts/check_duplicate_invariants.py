@@ -86,7 +86,9 @@ def check_g1_closed_patterns_absent():
         for lineno, line in enumerate(source.splitlines(), start=1):
             for pattern in blacklist:
                 if re.search(pattern, line):
-                    BLOCKING.append(f"G-1 已关闭模式复发 {path.relative_to(ROOT)}:{lineno} 匹配 {pattern!r}")
+                    BLOCKING.append(
+                        f"G-1 已关闭模式复发 {path.relative_to(ROOT)}:{lineno} 匹配 {pattern!r}"
+                    )
 
 
 def check_g2_operation_log_single_impl():
@@ -95,9 +97,13 @@ def check_g2_operation_log_single_impl():
     if svc.exists():
         source = _source(svc)
         if source is None:
-            BLOCKING.append("G-2 operation_log_service.py 为空/不可解码（OperationLogSelector 未委托，fail-closed）")
+            BLOCKING.append(
+                "G-2 operation_log_service.py 为空/不可解码（OperationLogSelector 未委托，fail-closed）"
+            )
         elif "OperationLogSelector" not in source:
-            BLOCKING.append("G-2 operation_log_service.py 未 import/委托 OperationLogSelector")
+            BLOCKING.append(
+                "G-2 operation_log_service.py 未 import/委托 OperationLogSelector"
+            )
     # 文件缺失 → 不触发 G-2（既有语义：夹具多不创建该文件；真仓文件被删的场景
     # 由 CI import 报错兜底，见 BF-183 §四）
     for path in iter_py_files(BACKEND / "apps"):
@@ -106,7 +112,9 @@ def check_g2_operation_log_single_impl():
             continue
         for lineno, line in enumerate(source.splitlines(), start=1):
             if re.search(r"^\s*class AssetOperationLogManager", line):
-                BLOCKING.append(f"G-2 AssetOperationLogManager 重新出现 {path.relative_to(ROOT)}:{lineno}")
+                BLOCKING.append(
+                    f"G-2 AssetOperationLogManager 重新出现 {path.relative_to(ROOT)}:{lineno}"
+                )
 
 
 def check_g3_frontend_single_source():
@@ -124,7 +132,9 @@ def check_g3_frontend_single_source():
     if fmt.exists():
         text = read_text(fmt)
         if "ASSET_STATUS_MAP" not in text or "./statusMapping" not in text:
-            BLOCKING.append("G-3 Format.ts 未从 ./statusMapping 的 ASSET_STATUS_MAP 派生资产状态映射")
+            BLOCKING.append(
+                "G-3 Format.ts 未从 ./statusMapping 的 ASSET_STATUS_MAP 派生资产状态映射"
+            )
         if re.search(r"in_store:\s*'在库'", text):
             BLOCKING.append("G-3 Format.ts 内联了资产状态字面量映射(应改为派生)")
     _check_g3_cross_end_keys()
@@ -149,7 +159,9 @@ def _g3_backend_status_keys():
             keys = set()
             for stmt in node.body:
                 if isinstance(stmt, ast.Assign):
-                    keys.update(t.id.lower() for t in stmt.targets if isinstance(t, ast.Name))
+                    keys.update(
+                        t.id.lower() for t in stmt.targets if isinstance(t, ast.Name)
+                    )
             if keys:
                 return keys
     BLOCKING.append(
@@ -159,31 +171,47 @@ def _g3_backend_status_keys():
 
 
 def _g3_frontend_status_keys():
-    """从 statusMapping.ts 提取 ASSET_STATUS_MAP 键集；块定位失败返回 None（fail-closed 由调用方判）。"""
-    path = FRONTEND / "src" / "utils" / "statusMapping.ts"
+    """从 types/asset.ts 的 AssetCurrentStatus 枚举提取 8 态键集；块定位失败返回 None（fail-closed 由调用方判）。
+
+    【BF-252/G-3 对称化】前端键提取锚由 statusMapping.ts 的 ASSET_STATUS_MAP 字面量键
+    移到 types/asset.ts 的 AssetCurrentStatus 枚举成员值——与后端 _g3_backend_status_keys
+    的 AssetStatus TextChoices 枚举锚对称。不变量不变（仍断言双侧 8 键全等），仅锚点
+    归一到枚举单源：statusMapping.ts 两映射表键已收敛 [AssetCurrentStatus.*] 计算属性
+    （BF-252/2.4，运行时键值逐字不变），字面量正则对其扫出空集属扫法滞后而非键集分叉。
+    """
+    path = FRONTEND / "src" / "types" / "asset.ts"
     if not path.exists():
-        BLOCKING.append("G-3 跨端比对失败 src/utils/statusMapping.ts 不存在（fail-closed）")
+        BLOCKING.append("G-3 跨端比对失败 src/types/asset.ts 不存在（fail-closed）")
         return None
     text = read_text(path)
     if not text:
-        BLOCKING.append(f"G-0 解码失败 {path.relative_to(ROOT)}（非空文件不可解码，fail-closed）")
-        return None
-    m = re.search(r"export const ASSET_STATUS_MAP[^=]*=\s*\{(.*?)\n\}", text, re.S)
-    if not m:
         BLOCKING.append(
-            "G-3 跨端比对失败 src/utils/statusMapping.ts（未定位到 ASSET_STATUS_MAP 块，fail-closed）"
+            f"G-0 解码失败 {path.relative_to(ROOT)}（非空文件不可解码，fail-closed）"
         )
         return None
-    return set(re.findall(r"^  (\w+): \{", m.group(1), re.M))
+    m = re.search(r"export enum AssetCurrentStatus\s*\{(.*?)\}", text, re.DOTALL)
+    if not m:
+        BLOCKING.append(
+            "G-3 跨端比对失败 src/types/asset.ts（未定位到 AssetCurrentStatus 枚举块，fail-closed）"
+        )
+        return None
+    keys = set(re.findall(r"=\s*'([a-z_]+)'", m.group(1)))
+    if not keys:
+        BLOCKING.append(
+            "G-3 跨端比对失败 src/types/asset.ts（AssetCurrentStatus 枚举无可提取成员值，fail-closed）"
+        )
+        return None
+    return keys
 
 
 def _check_g3_cross_end_keys():
     """跨端 AssetStatus 8 键全等（G-0 fail-closed：文件在场但解析失败即红，不跳过）。
 
-    前置：statusMapping.ts 不存在 → 本检查无守卫对象，直接返回（夹具最小化兼容，
+    前置：types/asset.ts 不存在 → 本检查无守卫对象，直接返回（夹具最小化兼容，
     真仓恒在场）；在场后，任一侧定位/解析失败即红（B-31 族不得静默跳过）。
+    【BF-252/G-3 对称化】存在性锚随 _g3_frontend_status_keys 同步移到 types/asset.ts。
     """
-    path_ts = FRONTEND / "src" / "utils" / "statusMapping.ts"
+    path_ts = FRONTEND / "src" / "types" / "asset.ts"
     if not path_ts.exists():
         return
     backend_keys = _g3_backend_status_keys()
@@ -294,9 +322,9 @@ def _iter_service_batch_delete_defs(apps_dir: Path):
             continue
         rel = path.relative_to(ROOT)
         for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
-                "batch_delete_"
-            ):
+            if isinstance(
+                node, (ast.FunctionDef, ast.AsyncFunctionDef)
+            ) and node.name.startswith("batch_delete_"):
                 yield rel, node
 
 
@@ -311,7 +339,9 @@ def check_g6_batch_delete_services_carry_user():
     if not apps_dir.exists():
         return
     for rel, node in _iter_service_batch_delete_defs(apps_dir):
-        args = {a.arg for a in node.args.args + node.args.kwonlyargs + node.args.posonlyargs}
+        args = {
+            a.arg for a in node.args.args + node.args.kwonlyargs + node.args.posonlyargs
+        }
         if "user" not in args and node.name not in G6_G7_EXEMPT:
             BLOCKING.append(
                 f"G-6 批量删除服务缺少 user 参数 {rel}:{node.lineno} {node.name}（B14 逐条校验）"
@@ -381,18 +411,32 @@ def check_g8_enum_literals_absent():
             elif isinstance(node, (ast.Assign, ast.AnnAssign)):
                 if isinstance(node, ast.Assign):
                     targets = [
-                        t.id if isinstance(t, ast.Name) else t.attr if isinstance(t, ast.Attribute) else None
+                        t.id
+                        if isinstance(t, ast.Name)
+                        else t.attr
+                        if isinstance(t, ast.Attribute)
+                        else None
                         for t in node.targets
                     ]
                 else:
                     t = node.target
-                    targets = [t.id if isinstance(t, ast.Name) else t.attr if isinstance(t, ast.Attribute) else None]
+                    targets = [
+                        t.id
+                        if isinstance(t, ast.Name)
+                        else t.attr
+                        if isinstance(t, ast.Attribute)
+                        else None
+                    ]
                 if not any(t in g8_fields for t in targets):
                     continue
                 value = node.value
             else:
                 continue
-            if isinstance(value, ast.Constant) and isinstance(value.value, str) and value.value in g8_literals:
+            if (
+                isinstance(value, ast.Constant)
+                and isinstance(value.value, str)
+                and value.value in g8_literals
+            ):
                 BLOCKING.append(
                     f"G-8 枚举字面量回潮 {rel}:{node.lineno} "
                     f"{field if isinstance(node, ast.keyword) else targets}={value.value!r}"
@@ -420,20 +464,26 @@ def check_g7_view_batch_delete_wired():
                 if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
                     target = stmt.targets[0]
                     # 类体赋值目标为 ast.Name；属性赋值（self.x = ...）为 ast.Attribute——两者皆收
-                    attr = target.attr if isinstance(target, ast.Attribute) else (
-                        target.id if isinstance(target, ast.Name) else None
+                    attr = (
+                        target.attr
+                        if isinstance(target, ast.Attribute)
+                        else (target.id if isinstance(target, ast.Name) else None)
                     )
                     if attr not in ("batch_delete_service", "batch_delete_passes_user"):
                         continue
                     if attr == "batch_delete_service":
                         # 取赋值尾段标识符：OutAssetService.batch_delete_outasset → batch_delete_outasset
-                        if isinstance(stmt.value, ast.Attribute) and isinstance(stmt.value.attr, str):
+                        if isinstance(stmt.value, ast.Attribute) and isinstance(
+                            stmt.value.attr, str
+                        ):
                             service_name = stmt.value.attr
                     else:
                         passes_user = stmt.value
             if service_name is None or service_name in G6_G7_EXEMPT:
                 continue
-            if not (isinstance(passes_user, ast.Constant) and passes_user.value is True):
+            if not (
+                isinstance(passes_user, ast.Constant) and passes_user.value is True
+            ):
                 BLOCKING.append(
                     f"G-7 批量删除视图未接线 passes_user {rel}:{node.lineno} {node.name} "
                     f"（service={service_name}，需 batch_delete_passes_user = True）"
@@ -443,7 +493,9 @@ def check_g7_view_batch_delete_wired():
 def main(argv=None) -> int:
     global ROOT, BACKEND, FRONTEND
     parser = argparse.ArgumentParser(description="重复代码回归护栏 (G-1~G-3、G-5~G-9)")
-    parser.add_argument("--root", type=Path, default=None, help="扫描根目录(默认仓库根)")
+    parser.add_argument(
+        "--root", type=Path, default=None, help="扫描根目录(默认仓库根)"
+    )
     args = parser.parse_args(argv)
 
     BLOCKING.clear()

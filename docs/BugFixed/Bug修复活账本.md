@@ -12231,6 +12231,8 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-20 登记 / 2026-12-21 拍板口径①并冻结 v3.4 / 2026-12-22 落地收口*
 
+> **2026-12-24 追记（BF-252 批次文档同步，加法口径不回写历史）**：本批 BF-237 批次3 曾因本地漏跑前端格式检查致 CI 红（run 50948476906，7 文件格式不符）。当时排查记录表述为「package.json 无独立 prettier:check 脚本」——经 BF-252 实证订正：**脚本实存，名为 `format:check`**（vue-assetmanagement/package.json:19 `"prettier --check src/"`），CI 前端格式检查 job 跑的正是 `npm run format:check`（.github/workflows/ci.yml:474）。教训：排查脚本存在性须穷举 package.json scripts 配置块，勿按 `prettier:check` 等单一名称假设而误判「无脚本」；本地验证前端格式用同名脚本 `npm run format:check` 即可，无需手写 glob。原文表述为时点记录，不回溯改写。
+
 ---
 
 ## BF-238【已关闭】审计快照脱敏登记表盘点收口 + PermissionError 日志脱敏（发现 4-1/4-2，日志与追溯纪律缝隙）｜来源：20261220 全项目质量审查报告类别 4（merge 整合版 :99-107 / 追踪 :194、:196、:206）
@@ -12847,3 +12849,55 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 **关联**：BF-237（口径①谓词/剔除机制/§五 schema 机制先例）、BF-238（读侧快照递归剔除先例）、BF-243（快照泄漏同根）、BF-249（schema 三源同步教训）、审查报告发现 3/6（:20-22/:32-34，:241 排期项）；DR-1（谓词/常量单源）、CT-4（先红后绿）、CT-7（CI 权威）。
 
 *登记人：AtomCode ｜ 状态：【进行中】，2026-12-23*
+
+---
+
+## BF-252【已关闭】WS/thread-local trace_id、str(e) 泄露、fail_repair 查重、状态键字面量收敛（第 11 条四主题，零 Bug 收口）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 11 条（:242，第 7 类发现 1/2/4 + 第 2 类发现 2 + 第 5 类发现 2-2/DRY #5）
+
+> **登记口径**：四项子问题合成单批（零迁移、零 schema 漂移、零状态机路径改动、零对外响应结构变化）；§1.3 无触发，§5.4 不触发沙盒期。四提交独立入库：后端 `711e3a3`（2.2）/ `63d56ca`（2.3）/ `fc6b273`（2.1）、前端 `2c0232b`（2.4）+ 本文档批。
+
+### 一、问题与定性（编号映射订正）
+
+审查报告第 11 条括注「第 2/6/7 类」经实读订正为三处落点：fail_repair 查重＝第 2 类发现 2；WS/trace_id 与 str(e)＝第 7 类发现 1/2/4；状态键字面量收敛＝第 5 类发现 2-2 / DRY #5（**非第 6 类**——相邻 BF-248/249/250 已收口第 6 类发现 2/4/6，四项不在其中）。
+
+- **WS/thread-local trace_id（第 7 类发现 1/2，P2）**：ASGI WS 不经 Django MIDDLEWARE，threading.local 不跨 on_commit / database_sync_to_async / async_to_sync 线程协程切换——WS 日志 trace_id 恒 "-"（OC-1 缺口）。
+- **str(e) 泄露（第 7 类发现 4，P2/DRY）**：`operation_log_service.py:97` 为全仓唯一绕过 `core/error_reporting.exception_type` 出口的异常原文落日志点。
+- **fail_repair 查重（第 2 类发现 2，P3）**：`repair_asset_service.py` 直建 DamagedAsset 无预检、无 IntegrityError 映射——脏数据/旁路并发下 500（与 create_damaged_asset 不同构）。
+- **状态键字面量（第 5 类发现 2-2 / DRY #5，P3）**：前端 3 处生产代码未引用 `AssetCurrentStatus` 单源，8 态字符串字面量多源维护。
+
+### 二、修复内容（四提交，先红后绿）
+
+**后端（asset_management_backend）**：
+1. `711e3a3`（2.2）：`operation_log_service.py` 导入 `core.error_reporting.exception_type`，:97 改惰性 `exception_type=%s` 形态（strict 重抛不 capture——吞则 capture、抛则仅类型口径，全局出口 `exception_handler.py:104` 统一捕获防双报）；`test_log_hygiene.py` EXC_MSG_ALLOWLIST 删该文件条目（余 3 条属其它批次）+ 新增 TestOperationLogFailureBehavior（caplog 层：凭据文本不落盘、exc_info None、原样重抛）；`test_operation_log_mutants.py:429-436` 翻转为无泄露形态断言。
+2. `63d56ca`（2.3）：`repair_asset_service.py` 类内新增 `_ensure_no_active_damaged`（**exists_by_asset_code**——has_active_record 为删除守卫 DR-1 唯一入口不复用；消息/错误码与 damaged_asset_service.py:54-56 逐字一致）+ `_create_damaged_record_on_failure`（内层 atomic 保存点 + IntegrityError→DUPLICATE_DAMAGED_RECORD 映射）；fail_repair 只留两调用，BR-4 实测 45 逻辑行（guard --print，≤50）；新增 `test_fail_repair_duplicate.py` 三例。
+3. `fc6b273`（2.1）：`request_context.py` threading.local→单一 ContextVar（DR-1 禁双存储）+ bind/reset/capture/run_with 四 API；新增 `core/asgi_trace_middleware.py`（仅 websocket scope、只读 x-request-id、不碰 sec-websocket-protocol/JWT）；`config/asgi.py:26` websocket 分支最外层包裹；consumer 类级 _trace_token + connect 认证前兜底 bind（覆盖 4401/4403 提前 return）+ disconnect finally 严格复位；helpers.py on_commit 注册前 capture 快照、回调内 run_with；test_role_service.py:282-294 仅换存储 API。
+
+**前端（vue-assetmanagement）**：
+4. `2c0232b`（2.4）：useWastedAssets/useScrapableAssets/dashboardStatusGroups/statusMapping 四文件状态键收敛 `AssetCurrentStatus` 单源（运行时值逐字不变、线格式零变化）；dashboardStatusGroups.spec 权威键集改 Object.values(AssetCurrentStatus)；新增 `assetStatusLiteralSource.spec.ts` AST 守卫（TS 编译器 API 节点定位不硬编码行号，排除 STORAGE_NAME_TO_CODE_MAP/HARD_DISK_STATUS_MAP 误红区，vitest 层沿 A-80 G-10 先例）。
+
+**护栏对称化（拍板 A，2026-12-24，护栏扫法修正非不变量放宽）**：④ 的 statusMapping.ts 两映射表键收敛 `[AssetCurrentStatus.*]` 计算属性后，CI 护栏 `check_duplicate_invariants.py` 的 `_g3_frontend_status_keys` 用正则只认 ASSET_STATUS_MAP 裸字面量键，对计算属性键扫出空集 fail-closed 判红——**真实不兼容（扫法滞后于键集单源化），非误红**。处置：前端键提取锚由 statusMapping.ts 映射表字面量移到 `types/asset.ts` 的 `AssetCurrentStatus` 枚举成员值（`_g3_frontend_status_keys` 改写 + `_check_g3_cross_end_keys` 存在性前置同步），与后端 `_g3_backend_status_keys` 的 `Asset.AssetStatus` TextChoices 枚举锚对称——**不变量不变（仍双侧 8 键全等），仅锚点归一到枚举单源**。配套自测夹具三处同步。验证：真仓 `check_duplicate_invariants.py` PASS + 自测 37 passed（红绿双向）+ 护栏脚本 ruff/format 全绿。登记：complete-patterns A-81「G-3 跨端护栏对称化」段 + 根级 AGENTS.md v3.8.6 ⑤。
+
+### 三、拍板记录（规划线程多轮，2026-12-24 定稿）
+
+| 决策项 | 结论 |
+|:---|:---|
+| 编号 | **BF-252**——规划期曾以 BF-251 指代本批四主题，登记前重扫发现 BF-251 已被「未登记资产 estimated_value + 前端门控」占用（:12812【进行中】），按 :12843 撞号顺延先例口径改 BF-252；A-81 空闲（complete-patterns 最新 A-80） |
+| 查重入口 | **exists_by_asset_code**（修正 1）——has_active_record docstring 明文「删除守卫专用 DR-1 唯一入口」，唯一调用点 asset_service.py:329，不得复用；两入口过滤语义同为 is_deleted=False |
+| Sentry 口径 | **仅 exception_type**——吞则 capture（mixins/batch_mixins 被吞路径）、抛则仅类型（strict 重抛由全局出口捕获），双报依据已闭环，不再议 |
+| WS trace 互查 | 前端**不追加** ?trace_id=（后端独立 UUID 满足 OC-1；HTTP/WS 日志互查需求另批） |
+| AST 守卫落层 | **vitest 层**（沿 A-80 G-10 未接入 CI 护栏先例，不新增 CI 阻断面） |
+| 基线时点 | BF-252 schema 零漂移断言以第 0 步三仓 BF-251 收尾后的新 HEAD 为基准（BF-251 收尾含 api-schema-baseline.json 改动，旧基线比对必产假 diff） |
+| 执行期注记 | caplog 自建 handler 不经过项目 handler filters（base.py:369/375）——WS trace 测试须 connect 内捕获（async_to_sync 调度上下文隔离实证）；BR-4 行数以 guard --print 为权威（§1.9 禁 wc -l） |
+
+### 四、验证记录
+
+- **后端定向**：Commit 1 `3 failed→51 passed`；Commit 2 `3 failed→89 passed`（含 test_repair_service_gaps + test_damaged_asset_service 回归）；Commit 3 `131 passed`（test_request_context/test_logging_console_trace/test_health_ready/test_ws_consumer/test_notification/test_role_service）。
+- **门禁**：ruff check/format、C90 max-complexity=10、mypy --strict（Commit 3 五文件零问题）、BR-4 护栏（fail_repair 45 逻辑行）全绿；schema 零漂移 True（spectacular 重导==基线）。
+- **前端**：定向 4 文件 32 passed（AST 守卫 5 例含反假绿锚）；type-check / lint:ci / format:check 全过。
+- **残余**：零迁移、零状态机路径改动、零对外响应结构变化、零 schema 漂移；第 7 类发现 5（.username/IP 标识脱敏）与第 5 类发现 5-1（combine_search 白名单）属其它批次不混入。
+
+### 五、关联
+
+BF-251（编号撞号顺延先例 :12843）、BF-237（口径①谓词单源）、BF-249（schema 三源同步）、BF-250（A-80 G-10 vitest 层先例）、BF-243（快照泄漏同根）；DR-1（ContextVar 单源/查重入口单源/状态键单源）、OC-1（trace_id 全链透传）、OC-3（exception_type 日志口径）、CT-4（先红后绿）、CT-7（CI 权威）、BR-4（函数行数红线）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-24*
