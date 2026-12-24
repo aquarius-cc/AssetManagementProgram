@@ -1,10 +1,10 @@
 
 ---
 
-### 📄 文档 4：后端业务规范 `/Rules_Fiels/backend-business-rules.md` (v1.37)
+### 📄 文档 4：后端业务规范 `/Rules_Fiels/backend-business-rules.md` (v1.38)
 
 # 后端业务规范与设计思路 (Backend Business Rules)
-> 版本：v1.37 | 最后更新：2026-12-22
+> 版本：v1.38 | 最后更新：2026-12-24
 > 适用范围：Django 6.0 + DRF 3.16 + PostgreSQL 16
 
 ## 一、设计思路（防腐与一致性）
@@ -176,7 +176,7 @@ repairing ──repair_done──┘    │               │                  �
 | 模块 | 操作 | system_admin | dept_manager | asset_admin | regular_user | auditor |
 |:---|:---|:---:|:---:|:---:|:---:|:---:|
 | 资产管理 | 列表/详情 | ✅ 全部 | ✅ 本部门+下级 | ✅ 本部门 | ✅ 本部门 | ✅ 全部 |
-| 资产管理 | **采购单价字段级**（`asset_purchase_price` / `price_display` / `total_value`） | ✅ 唯一可见 | ❌ | ❌ | ❌ | ❌ |
+| 资产管理 | **采购单价字段级**（`asset_purchase_price` / `price_display` / `total_value` / `estimated_value`【BF-251：未登记资产预估价值，为 `asset_purchase_price` 审批前同义字段，`unregisteredasset/handlers.py:83` S1 审批直接写入】） | ✅ 唯一可见 | ❌ | ❌ | ❌ | ❌ |
 | 资产管理 | 新增/编辑/删除 | ✅ | ✅ 本部门+下级 | ✅ 本部门 | ❌ | ❌ |
 | 资产管理 | 批量删除 | ✅ 逐条校验 | ✅ 本部门+下级 逐条 | ✅ 本部门 逐条 | ❌ | ❌ |
 | 出库/回收 | 操作 | ✅ | ✅ 本部门+下级 | ✅ 本部门 | ❌ | ❌ |
@@ -243,6 +243,8 @@ P3-9 读面收口后，`RoleViewSet`（list/retrieve）与 `PermissionViewSet`�
 > 本节为未登记资产（UnregisteredAsset）权限语义的细则澄清，**不修改** 4.2 功能权限矩阵原文。落地背景：P1-1 修复（Selector 接线与行级隔离），对应需求 AC-49/AC-50。
 
 **【列解读】** 4.2 矩阵"未登记资产处理"列 = 审批动作；`asset_admin` 的 ❌ 指无审批权，不排除提交与维护。
+
+**【UI 口径对齐】**（BF-251，2026-12-24 拍板方案 A）：前端入口按角色×动作**并集**开放——查看（list/retrieve）与维护（create/update/destroy/batch_delete）开放至 `asset_admin`+（对齐本表「提交发现/查看/编辑删除/批量删除」行），**审批动作仍限 `dept_manager`+**（对齐「审批」行）。前端三 computed 单源（`usePermission.ts`）：`canViewUnregistered`（isAssetAdminOrAbove，菜单/路由）、`canMaintainUnregistered`（isAdmin ∪ asset_admin，写动作按钮）、`canHandleUnregistered`（isDeptManagerOrAbove，审批按钮专用）。路由前缀白名单（`guards.ts`）开放至 asset_admin，审批语义由按钮级门控承载，前缀不单独承载审批。需求文档 07/08 的「部门经理+」表述按本段拆分订正（「发现/维护」与「审批」分列）。
 
 **【角色×动作】**
 
@@ -393,6 +395,7 @@ P3-9 读面收口后，`RoleViewSet`（list/retrieve）与 `PermissionViewSet`�
 | 端点日志范围 | 豁免仅限健康探测端点的 SDK 级重试与日志级别；不扩展至其他外部调用。DB 探测语句超时、编排侧 `urlopen()` 无 timeout 另挂 D-13。**DB 探针 statement_timeout 作用域约束（BF-233 收口）**：`set_config('statement_timeout', ..., true)` 的 is_local 语义仅当前事务有效，必须与 `SELECT 1` 纳入同一 `transaction.atomic()` 块方可生效——autocommit 下逐语句独立事务致设置立即失效（`health_probe.py:38-43` 已包裹）。**ATOMIC_REQUESTS 重评义务**：若将来开启 `ATOMIC_REQUESTS`，本 atomic 退化为 savepoint、is_local 作用域扩至外层事务，开启前须重评本约束并补回归测试。 | D-13 / BF-233 |
 
 ## 六、变更日志
+- v1.38 (2026-12-24): **[PATCH-BE] BF-251 未登记资产 estimated_value 纳入口径① + §4.5 UI 口径对齐方案 A（20261221 审查第 10 条发现 3/6 收口，经用户拍板放行）**——① §4.2 :179 采购单价字段级行显式纳入 `estimated_value`（未登记资产预估价值，为 `asset_purchase_price` 审批前同义字段，`unregisteredasset/handlers.py:83` S1 审批直接写入）；剔除面单源 `core/field_visibility.py PURCHASE_PRICE_FIELDS` 扩展，`UnregisteredAssetDetailSerializer.__init__` 接 `strip_purchase_price_fields`，`batch_create` 补 `context={"request": request}`（不传则非管理员批量响应明文回吐，BF-237 §五-3 同类）。② schema 仅 `UnregisteredAssetDetail` 共享组件随 retrieve 收缩（基线唯一 $ref 实证），Create/Update 响应组件登记为 BF-237 同向静态过声明，不补 `@extend_schema`（拍板「仅 Detail 收缩」）。③ §4.5 增【UI 口径对齐】段（锚 :245【列解读】）：前端查看/维护开放至 asset_admin+，审批仍限 dept_manager+；前端三 computed 单源（canViewUnregistered / canMaintainUnregistered / canHandleUnregistered）。④ 测试 `core/tests/test_unregistered_estimated_value_visibility.py`（30 例，CT-4 先红后绿：retrieve 三角色 + 2×403 / create/update/batch 双角色 / auditor 快照剔除 / 实例隔离 / schema 唯一删除断言）。**版本三点同步**（:4 标题 / :7 版本行 / 本日志顶）至 v1.38。**已知失准登记**：本日志顶插入致 v1.37 条目 :398→:399 顺移，依「历史条目不回溯改写 / 加法口径不回写」先例不回写，登记于此。**§5.4 不触发沙盒期**：口径①扩展（响应字段收缩属预期非破坏）+ 前端门控对齐，不收紧 CI 阈值、不改阻断行为（沿 v1.31~v1.37 先例）。登记：BF-251（活账本）；审查报告 :20/:32/:241 回填。
 - v1.37 (2026-12-22): **新增 §4.8 OS-9（自定义查询 action 参数声明共享白名单单源，BF-245 落地，经用户拍板放行）**——三查询 action（combine_search/search/search_available）手工读 `request.query_params` 不跑 `filter_queryset`，原零参数声明 + 单对象 AssetDetail 响应双向失真（20261221 审查发现 5-4）。收口：① 新建 `selectors/combine_search_params.py` 共享白名单常量（BF-244 单源，View 与 schema 声明共用）；② 新建 `apps/assetmanagement/schemas/asset_action_schemas.py` per-action `@extend_schema`（`filters=False` + 显式 parameters 从白名单生成 + responses 匹配运行时序列化器投影：combine_search→AssetList、search/search_available→AssetDetail）；③ 拆 `views/_asset_search_mixin.py`（DR-5 行数红线 497/500 留余量，asset_view 逻辑行 482→435）；④ OS-7 护栏 `core/tests/test_asset_openapi_contract.py`（13 passed，正反双向：参数集==白名单∪{page,page_size}、幽灵参数缺席、响应 per-action $ref + results items 投影）。基线重导 `--validate`，diff 只落三端点（OS-6，组件变更 0、无顶层键漂移）。**版本三点同步**（:4 标题 / :7 版本行 / 本日志顶）至 v1.37。**已知失准登记**：本日志顶插入致 v1.36 条目 :396→:397 顺移，依「历史条目不回溯改写 / 加法口径不回写」先例不回写，登记于此。**§5.4 不触发沙盒期**：纯声明面订正 + 测试补强（13 例护栏）+ mixin 拆分（行为逐字等价，路由零回归 68 passed），不收紧阈值、不改 CI 阻断行为（沿 v1.31~v1.36 先例）。登记：BF-245（活账本）；complete-patterns.md A-77 暴露面补登（BF-243）。实测口径留痕见账本 BF-245「实测口径留痕」段（Paginated 组件顶层 $ref 无 x-envelope / enum 字母排序 / filters=False 只抑制 filter_backends 系）。
 - v1.36 (2026-12-20): **[PATCH-BE] §4.5 角色×动作表补「导出」行 + BF-236 未登记资产导出权限局部收窄（发现 1-2 收口，零跨端契约变更）**——① §4.5 表 :255 后新增「导出（export_excel）」行：system_admin/dept_manager/asset_admin ✅、regular_user ❌、auditor ❌（BF-236 局部收窄），与 list/retrieve 同门槛（IsAssetAdminOrAbove 三角色）。② 后端子模块 `apps/unregisteredasset/views.py:141` get_permissions 头部加 export_excel 局部分支返回 `IsAssetAdminOrAbove()`，对齐 contract_view.py:86-87 OP-04 先例（同型「公共 resolve 短路致导出绕过」局部覆写）。公共 `resolve_viewset_permissions`（core/permissions.py:256-257 export_excel 短路优先于 action_overrides）优先级不动——改公共波及全仓 11 个导出端点，收益低于回归风险，仅局部收口本端点（范围外记录，不修）。③ 测试补强：`test_p2_04_export.py` 新增 2 例——test_export_auditor_403（手动组装请求绕开 _export_first_column 内嵌 200 断言）+ test_export_asset_admin_200_with_rows（部门过滤保证可见，防过度收窄）。先红后绿：补丁前 auditor 200（红）→ 补丁后 403（绿）；asset_admin 补丁前后均绿（回归护栏）。**版本三点同步**（:4 标题 / :7 版本行 / 本日志顶）至 v1.36。**已知失准登记**：本日志顶插入致 v1.35 条目 :393→:394 顺移，依「历史条目不回溯改写 / 加法口径不回写」先例不回写，登记于此。**§5.4 不触发沙盒期**：纯权限收口（权限声明面与 §4.5 矩阵对齐）+ 后端子模块测试补强（2 例，CT-4 先红后绿），不收紧阈值、不改 CI 阻断行为（沿 v1.31~v1.35 先例）。登记：BF-236；根级 AGENTS.md v3.8.4；complete-patterns.md A-76。
 - v1.35 (2026-12-20): **[PATCH-BE] §3 业务约束新增第 9 条「付款累计金额上限约束」（BF-235 发现 3-1/3-2 收口）**——① 上限口径单一实现 `get_payment_ceiling`（结算三态取 `settlemented_price`，否则 `contract_amount`，None 不设上限）；② 超限抛 `PAYMENT_EXCEEDS_CEILING`（v1.34 双出口口径透传，信封根 code 不变）；③ 豁免路径登记（结算调减/合同额变更非付款行为）；④ 残余语义登记（None 放行、下调转负合法）；⑤ 量化口径 `quantize_amount` ROUND_HALF_UP（HTTP 面已封闭，服务层纵深防御）；⑥ 批量逐条隔离语义。**版本三点同步**（:4 标题 / :7 版本行 / 本日志顶）至 v1.35。**已知失准登记**：本日志顶插入致 v1.34 条目 :392→:393 顺移，依「历史条目不回溯改写 / 加法口径不回写」先例不回写，登记于此。**§5.4 不触发沙盒期**：业务约束成文 + 后端子模块测试补强（`test_contract_payment_ceiling.py` 12 例，CT-4 先红后绿），不收紧阈值、不改 CI 阻断行为（沿 v1.31~v1.34 先例）。登记：BF-235；根级 AGENTS.md v3.8.3；complete-patterns.md 待同步。

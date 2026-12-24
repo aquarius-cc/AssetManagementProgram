@@ -12806,3 +12806,44 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 **残余**：零迁移、零状态机路径改动、零对外响应结构破坏、Service 层零改动、不改 employee_phone 明文口径与 BF-165 WAI 绊线断言、不改 scripts/check_duplicate_invariants.py / ci.yml / backend-business-rules.md 条文。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-23*
+
+---
+
+## BF-251【进行中】未登记资产 estimated_value 纳入 BF-237 口径①（发现 3）+ 前端门控与 §4.5 对齐方案 A（发现 6）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 10 条（:241，第 1 类发现 3/6）
+
+> **登记口径**：本条为「七项 + 表单分层口径内语义边界」（拍板记录 §二 七决策项 + §三 内嵌语义边界段），标题/正文计数以此为准。标题状态【进行中】为登记时点快照，收尾提交后按先例翻牌【已关闭】。
+
+### 一、问题与定性
+
+两项 P3 发现，均「口径未拍板/门控不一致」类，零越权实证：
+
+- **发现 3（字段·P3）**：未登记资产 `estimated_value`（S1 审批时经 `handlers.py:83` 直接写入 `asset_purchase_price`，是该单价的审批前同义字段）未纳入 BF-237 口径①门控——`UnregisteredAssetDetailSerializer`（serializers.py:221）输出该字段、`batch_create`（views.py:345-350）未传 context、更新审计快照（services.py:378-381 按 `UNREGISTERED_UPDATE_ALLOWED_FIELDS` 含该字段，constants.py:16）auditor 可达。`Rules_Fiels/backend-business-rules.md:179` 字段级权限行未定义该字段口径。
+- **发现 6（前端门控·P3）**：未登记资产前端门控比后端 §4.5 更严——`guards.ts:48-49` 白名单仅 `[SYSTEM_ADMIN, DEPT_MANAGER]`、`AsideMenu.vue:56` 绑 `canHandleUnregistered`（dept_manager+），asset_admin 前端不可达；而后端 §4.5（backend-business-rules.md:249-256）与 `test_matrix_permissions.py:35-66` 已固化 asset_admin 的 list/create/update/destroy/batch_delete 全 200、approve 403。AC-49（07-功能需求与验收标准.md:502-505）「资产管理员发现未登记资产」在 UI 上无法达成。规范冲突根因：07 :34-40 与 08-前端 :33 的「部门经理+」把 §4.2「处理审批」列当成了整个模块；**backend-business-rules.md:245 既有【列解读】已背书**——「4.2 矩阵"未登记资产处理"列 = 审批动作；asset_admin 的 ❌ 指无审批权，不排除提交与维护」，并非独立安全拍板。
+
+### 二、拍板记录（§5.2 人工审批，2026-12-23，本规划线程多轮）
+
+| 决策项 | 结论 |
+|:---|:---|
+| 发现 3 口径 | **estimated_value 扩入 BF-237 口径①**（system_admin 唯一可见）。属响应格式红线（非管理员响应字段收缩），复用谓词单源 `core/permissions.py:98-112 can_view_asset_purchase_price` 与剔除常量 `core/field_visibility.py:33 PURCHASE_PRICE_FIELDS`，不新增第二套谓词（DR-1） |
+| 发现 6 方案 | **方案 A**：前端补 asset_admin 查看/维护入口，审批动作仍限 dept_manager+；需求矩阵同步拆分「发现/维护」与「审批」。**否决方案 B**（后端收窄）：破坏 test_matrix_permissions.py asset_admin 矩阵格与 test_p2_04_export.py 导出测试，属对外契约变更，需产品废止 AC-49 |
+| 表单分层口径 | 显示 = `canMaintainUnregistered`（system_admin ∪ asset_admin）/ 回填 = `canViewPurchasePrice`（仅 system_admin）/ 提交 = sys 始终带键、aa 空值省略。占位绑 `isEditMode`（新建态「请输入预估价值（可选）」/ 编辑态 aa「留空保持原值」） |
+| schema 口径 | **仅 `UnregisteredAssetDetail` 共享组件随 retrieve 收缩**（baseline 中该组件唯一 $ref = retrieve 响应，定义处唯一）；`UnregisteredAssetCreate`/`UnregisteredAssetUpdate` 响应组件保留该字段，登记为 BF-237 先例同向**静态过声明**；batch-create 的 `UnregisteredAssetList` 原本无该字段；请求组件（Create/Update/Patched*Request）保留。**不补 `@extend_schema`**（拍板「仅 Detail 收缩」） |
+| fail_items 例外 | batch-create 失败项 `input_data` 仅回显提交者本人输入（batch_mixins.py:322-326/:343-344 按 index 与原始提交逐字回写），不属查询泄露；测试不对此路径做「响应无该字段」断言 |
+| 清空可达性 | **零代码处置**：EP `el-input-number` 无 `clearable` prop（加了亦惰性透传）；`valueOnClear` 默认 null（node_modules 实装源码 input-number.mjs:46-54），空串分支在 min 钳制前早退返回 null（vue_script:125-127 vs :138），handleInput 输入过程即 emit null（:160-162）——sys 编辑态全选删除即得 null，天然可达。实机点击验证为可选项 |
+| batch4 / annotations | `api-schema-batch4.json` 全仓零引用（历史快照非 CI 产物）不动；`api_field_annotations.json:1557` 属 POST 请求体注释（写侧不动），仅跑 `generate_api_field_reference.py --check` 门禁 |
+
+**表单分层口径内语义边界**：asset_admin 设计上无法把已入库值清成 null（空值省略 → 保库值），仅 system_admin 可清空——**此为口径设计而非缺陷，防日后被当 bug 修**。sys 清空路径 = 输入框全选删除（EP valueOnClear 默认 null 源码实证）；提交逻辑双态用例（UnregisteredAssetForm.spec.ts:174-176 扩展）覆盖数据层语义。
+
+### 三、修复内容（实施中，完成后逐项回填）
+
+**后端**：① `core/field_visibility.py` 常量加 `"estimated_value"` + :15-16 注释按 BF-237 §五机制订正 + Mixin 导出过滤改遍历常量；② `UnregisteredAssetDetailSerializer` 加 `__init__` 调 `strip_purchase_price_fields`；③ `views.py:345-350` batch_create 补 `context={"request": request}`；④ 新建 `core/tests/test_unregistered_estimated_value_visibility.py`（retrieve 三角色 + 2×403 / create/update/batch sys 有值 aa 无键 / auditor 快照无键 / 直测三断言）；⑤ schema 重导唯一删除断言 + `generate_api_field_reference.py --check`。
+
+**前端**：① `PURCHASE_PRICE_FIELD_KEYS` 加 `'estimated_value'` + 四处读面 computed 过滤；② 表单三层口径 + 占位绑 isEditMode + 清空零代码；③ 批量导入预览列隐藏（解析/提交保留）；④ 方案 A（guards 补 ASSET_ADMIN / usePermission 新增 canViewUnregistered + canMaintainUnregistered / AsideMenu 改绑 / 审批按钮补 canHandleUnregistered / 写动作按 canMaintainUnregistered / 测试迁移含 guards-rbac-r3.spec 改写不删）；⑤ 文档五处（:179 纳入 estimated_value / §4.5 UI 口径段 / permissions.py docstring / v1.38 三点同步 / 07-08 需求拆分）；⑥ docstring 三处同批。
+
+### 四、编号说明与关联
+
+**编号说明**：登记前重扫——活账本最新为 **BF-250（:12765，已关闭，20261223 三 P3 收口，随子模块 48e770c + 父仓 366a607 入库）**，规划会话预留的 BF-250 已被占用，按现场证据顺延 **BF-251**（BF-249 :12749 撞号顺延先例口径）。开工闸门实证：两仓工作区干净、`api-schema-baseline.json` 与 HEAD 零差异，schema 断言基准 = 当前 HEAD 干净基线。
+
+**关联**：BF-237（口径①谓词/剔除机制/§五 schema 机制先例）、BF-238（读侧快照递归剔除先例）、BF-243（快照泄漏同根）、BF-249（schema 三源同步教训）、审查报告发现 3/6（:20-22/:32-34，:241 排期项）；DR-1（谓词/常量单源）、CT-4（先红后绿）、CT-7（CI 权威）。
+
+*登记人：AtomCode ｜ 状态：【进行中】，2026-12-23*
