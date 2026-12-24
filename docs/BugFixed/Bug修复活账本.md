@@ -12950,4 +12950,10 @@ BF-251（编号撞号顺延先例 :12843）、BF-237（口径①谓词单源）�
 
 D-17（complete-patterns :1641 登记锚）、BF-252（编号顺延先例）、BF-251（开工闸门先例 :12847）、BF-245（OS-9 落地先例）、BF-097（limit 移除）、BF-067（oasdiff 判据）；OS-5（双向红线）/ OS-6（校对义务）/ OS-7（契约护栏）/ OS-8（信封后处理）/ OS-9（共享白名单单源）；DR-1（单源）/ CT-4（先红后绿）/ CT-7（CI 权威）；`core/envelope_schema.py` / `core/pagination.py` / `apps/notification/{schemas,views,urls}.py`。
 
+### 七、CI 终验证回填（加法口径，不回写上方原文；2026-12-24）
+
+- **run `51585178906`（head `afeb209`，`CI Pipeline`）= success，16/16 job 全绿、0 failure**；`CD Pipeline`（run `51592119467`）与 `Dependency Security Scan`（run `51585178979`）亦 success。
+- **§四挂起项闭合**：本地 oasdiff 二进制因 github.com 443 网络不可达未实跑、以结构化五面 diff 等效直证并声明「以 CI `api-schema-check` job 复核」——该 job 现为 **`M-3 - API Schema Diff (oasdiff)` success**，oasdiff breaking 复核通过，§四等效直证与 CI 权威结论一致。
+- 父仓 `afeb209` 为 BF-253 文档翻牌提交；代码侧权威 run 归属后端子模块 `6936b35`（父仓 CI 以子模块 gitlink 为输入，全绿即覆盖）。
+
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-24*
