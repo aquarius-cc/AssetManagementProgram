@@ -554,7 +554,8 @@ jobs:
           path: vue-assetmanagement/reports/mutation/
 
   # ==================== 汇总 ====================
-  # 【M-02，2026-10-31】汇总必须覆盖全部 16 个门禁 job（15 存量 + frontend-format）。
+  # 【M-02，2026-10-31；BF-169 收口订正 2026-12-24】汇总覆盖 15 个上游 job +
+  # 汇总自身 = 16 个 job（needs 实列 15 项，frontend-format 为 2026-10-31 后补入的第 15 项）。
   # 事实纠偏：真漏者仅 backend-permission-check / api-doc-guard / api-doc-generate
   # （三者无下游）；其余静态 job 经 backend-test / frontend-test 的 skipped 间接覆盖。
   # 显式列全的价值是「失败原因直指肇事 job」，并防止日后上游 needs 调整导致覆盖静默失效。

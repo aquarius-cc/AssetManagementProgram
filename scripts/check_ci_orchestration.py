@@ -23,9 +23,17 @@ CT-6 迁移红线从未进部署链回查面（M-01 根因）。
 断言五（push 面三点断言，S-1/P-3）：duplicate-guard.yml 删除后护栏自测的
 push 面唯一依赖 ci.yml:backend-lint——自测 step 文本、6 个护栏自测文件的
 真仓绿锚、BR-4/BR-6/软删写集直跑 step 文本三者必须全在场。
+断言六（变更面 env 安全，BF-183 首跑 42432138344）：迁移变更面 GITHUB_ENV
+写入必须走 heredoc 形式（多行兼容、空值必定义变量），读取必须走 set -u 安全形式。
 断言七（覆盖率门禁固化点，M-21）：ci.yml 的覆盖率门禁九项固化点必须在场
 （后端整体 80 / 四个 Service 各 90 / 前端分层阈值 / CT-7 声明版本两处 /
 覆盖率数字证据），删除任一 step 或 Service 专项缩水即判红，防门禁静默稀释。
+断言八（CI 汇总作业名一致，BF-169）：ci.yml 的 ci-summary job name 必须等于
+gate_recheck.CI_SUMMARY_CHECK_NAME——改名后 check-runs API 按名匹配静默缺失
+（fail-open 盲区回潮）。块内锚定解析 + 成对引号校验（防注释同字串假绿）。
+ci-cd.yml 门禁消费该符号的链路由断言四负责，本断言仅锁作业名一致。
+断言九（job 级 timeout 必声明，BF-063 0b）：每个 job 必须声明 job 级
+timeout-minutes（悬挂 runner 风险，fail-open）。
 
 解析口径（刻意零第三方依赖）：GitHub Actions 的 job 键固定为 jobs: 段内 2 空格缩进，
 故用行缩进定位，不引入 PyYAML（requirements 未声明，可用性不确定）。
@@ -275,28 +283,52 @@ def audit_gate_recheck(cd_path):
     return []
 
 
+JOB_NAME = re.compile(r"^    name:\s*(.+?)\s*(?:#.*)?$")  # 仅 4 空格缩进的 job 级 name:
+
+
+def _strip_paired_quotes(value):
+    """成对同种引号才剥离；残缺/不配对引号原样返回（参与比对判红，不静默通过）。"""
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        return value[1:-1]
+    return value
+
+
 def audit_summary_check_name(ci_path, gate_recheck_path):
-    """断言八（BF-169）：「CI 汇总」check 名三方一致——ci.yml 摘要 job name =
-    gate_recheck.CI_SUMMARY_CHECK_NAME，且 ci-cd.yml 门禁消费该符号。
+    """断言八（BF-169）：ci.yml 摘要 job name = gate_recheck.CI_SUMMARY_CHECK_NAME。
 
     ci.yml 摘要 job 改名后 check-runs API 按名匹配静默缺失（fail-open 盲区回潮），
-    本断言把改名变成可回归断言。
+    本断言把改名变成可回归断言。ci-cd.yml 门禁消费该符号的链路由断言四负责，
+    本断言仅锁作业名一致。
+
+    解析口径：_job_blocks 块内锚定 4 空格 job 级 name:（注释行与其它 job 的 name
+    不误命中——全文子串匹配存在「注释同字串即假绿」面，2026-12-24 收口）。
+    成对同种引号才剥离；残缺/不配对引号保持原样参与比对（判红）。
     """
-    problems = []
-    ci_text = Path(ci_path).read_text(encoding="utf-8")
     gate_text = Path(gate_recheck_path).read_text(encoding="utf-8")
-    gate_name = gate_recheck_name = None
     match = re.search(r'CI_SUMMARY_CHECK_NAME\s*=\s*"([^"]+)"', gate_text)
-    if match:
-        gate_name = match.group(1)
-    if gate_name is None:
+    if not match:
         return ["gate_recheck.py: CI_SUMMARY_CHECK_NAME 常量缺失（BF-169 盲区校验失效）"]
-    # ci.yml 摘要 job name: "CI 汇总"（行内 name: 模式，防引号风格漂移仅取值）
-    if f'name: "{gate_name}"' not in ci_text:
-        problems.append(
-            f'ci.yml: 未找到 name: "{gate_name}" 摘要 job——与 gate_recheck.CI_SUMMARY_CHECK_NAME 不一致（BF-169，改名将致 check-runs 静默缺失）'
-        )
-    return problems
+    expected = match.group(1)
+
+    ci_path = Path(ci_path)
+    blocks = _job_blocks(_jobs_section(ci_path.read_text(encoding="utf-8").splitlines()))
+    if "ci-summary" not in blocks:
+        return ["ci.yml: 未找到汇总 job `ci-summary`——「CI 汇总」作业名一致性无法校验（BF-169）"]
+    names = [
+        _strip_paired_quotes(m.group(1))
+        for m in (JOB_NAME.match(line) for line in blocks["ci-summary"])
+        if m
+    ]
+    if not names:
+        return ['ci.yml: ci-summary 块内未解析到 job 级 name:（应为 4 空格缩进，BF-169）']
+    if expected not in names:
+        return [
+            (
+                f'ci.yml: ci-summary 的 name 为 {names}——与 gate_recheck.CI_SUMMARY_CHECK_NAME "{expected}" '
+                f'不一致（BF-169，改名将致 check-runs 静默缺失；残缺引号同样判红）'
+            )
+        ]
+    return []
 
 
 def audit_guard_push_surface(root):
@@ -336,7 +368,7 @@ def audit_coverage_gate(ci_path):
 
 
 def audit_timeouts(workflow_path):
-    """断言八（BF-063 0b）：每个 job 必须声明 job 级 timeout-minutes。
+    """断言九（BF-063 0b）：每个 job 必须声明 job 级 timeout-minutes。
 
     背景：backend-mutation step 级 300/前端 90 均为估计值，实测 p95×1.5 后
     已逐 job 标定（前端变异 30 / 后端变异 15，常规 30–45，汇总 10）。
@@ -414,7 +446,7 @@ def main(argv=None):
         print("→ 变更面 env 安全：GITHUB_ENV heredoc 写入 + ③/④ set -u 安全读取（42432138344 首跑红直证）。")
         print("→ 覆盖率门禁固化点九项：后端整体 80 / 四 Service 各 90 / 前端分层 / CT-7 双取数 / SUMMARY 证据（M-21）。")
         return 1
-    print("[PASS] CI 编排护栏全绿：needs 覆盖 / CD 监听名 / security-summary 窄断言 / 迁移触发形态 / 双名单生效性 / push 面三点 / 变更面 env 安全 / 覆盖率门禁固化点九项 / CI 汇总 check 名一致性")
+    print("[PASS] CI 编排护栏全绿：needs 覆盖 / CD 监听名 / security-summary 窄断言 / 迁移触发形态 / 双名单生效性 / push 面三点 / 变更面 env 安全 / 覆盖率门禁固化点九项 / CI 汇总作业名一致 / job 级 timeout 声明")
     return 0
 
 

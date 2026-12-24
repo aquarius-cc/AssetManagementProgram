@@ -137,6 +137,10 @@ jobs:
           SHA: ${{ github.sha }}
           WAIT_SECONDS: ${{ vars.CD_SCAN_WAIT_SECONDS || 600 }}
           POLL_SECONDS: ${{ vars.CD_SCAN_POLL_SECONDS || 20 }}
+          # 【BF-169 零 Bugs 收口 S4】gh api 有界重试参数（repo vars 可配，默认 2/2）；
+          # 经 env: 传值无注入面，与 WAIT_SECONDS/POLL_SECONDS 同构（AR-4）。
+          CD_API_MAX_RETRIES: ${{ vars.CD_API_MAX_RETRIES || 2 }}
+          CD_API_RETRY_BACKOFF_SECONDS: ${{ vars.CD_API_RETRY_BACKOFF_SECONDS || 2 }}
         run: python3 scripts/gate_recheck.py
 
   docker:
