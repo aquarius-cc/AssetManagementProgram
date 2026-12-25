@@ -12845,6 +12845,12 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 
 **残余**：零迁移、零状态机路径改动、零对外响应结构破坏、Service 层零改动、不改 employee_phone 明文口径与 BF-165 WAI 绊线断言、不改 scripts/check_duplicate_invariants.py / ci.yml / backend-business-rules.md 条文。
 
+### 残余闭环（2026-12-25，BF-256 核验留痕）
+
+- **① 文档失真已订正（BF-256）**：上列遗留 ① 两处「Employee 不继承 BaseModel」历史失真（All_Fields_details.md 与 资产数据字典.md 的 EmployeeSerializer 小节）已统一订正为「继承 BaseModel + EmployeeSerializer 13 字段白名单边界」双声明口径（区分模型能力与列表序列化器输出，防诱导补字段破坏 §1.3 响应契约），并新增 CT-4 守卫 `apps/usermanagement/tests/test_employee_model_doc_consistency.py`（AST+文本双锚，3 用例，先红后绿：文档未改 2 failed → 订正后 3 passed）。
+- **② contract_code 基线欠账已消除（git 直证，上列遗留 ③ 与 BF-249 残余「待后续批次」表述作废，原句保留不回写）**：生产侧 contract_code 转只读随 3ec9e3f（2026-12-22，BF-246）入库（base_model_serializers.py:272 read_only_fields）；基线侧 readOnly 化与 ContractUpdateRequest/PatchedContractUpdateRequest 的 contract_code 移除随 **39b07ec（2026-12-23，BF-249 基线重导）** 一并落入 api-schema-baseline.json（git show 39b07ec 直证 ContractUpdate.contract_code 增 `"readOnly": true`、删 maxLength 约束）——即欠账实际在 BF-249 重导时已顺带收口，BF-250 登记时点未及复核；现基线（api-schema-baseline.json:19023-19028）与生产侧逐项一致。
+- **③ G-10 维持拍板不落地（上列遗留 ② 非缺陷，有意边界）**：防回潮唯一机制仍为 `core/tests/test_viewset_permission_single_source.py` pytest 层守卫；翻案需重走 §5.2 审批 + §5.4 沙盒期。
+
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-23*
 
 ---
@@ -13075,3 +13081,39 @@ BF-243（残余闭环本条，快照泄漏同根收口的口径裁定）、BF-23
 BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸导出接入 filter_queryset）、BF-099（新增两条裸导出端点）、BF-047（`get_export_queryset` 覆写扩展点契约）、BF-236（导出权限局部收窄先例）、OS-1~OS-9（backend-business-rules.md §4.8）；B12（行级隔离）、P2-04（damaged 导出恒 pending）。
 
 *登记人：AtomCode ｜ 状态：【待决策】，2026-12-25*
+
+---
+
+## BF-256【已关闭】BF-250 三项遗留核验收口——Employee 继承关系文档失真订正 ×2 + CT-4 一致性守卫 + contract_code 基线欠账 git 直证核销｜来源：BF-250 台账「遗留」段三项（:12844）逐条现仓核验
+
+> **登记口径**：单批文档/测试面收口（零运行时行为变更、零迁移、零跨端契约变更、零 schema 漂移）；§1.3 无触发（不动响应结构/状态机/枚举/数据库字段）；§5.4 不触发沙盒期（纯文档+测试补强，零红线收紧、零 CI 阻断变更，沿 v3.8.2/v3.8.5 先例）。编号登记前重扫：活账本最新 BF-255（【待决策】），BF-256 空闲无撞号。
+
+### 一、问题与定性（三项遗留逐条核验）
+
+- **① 文档失真（属实，本批订正）**：All_Fields_details.md 与 资产数据字典.md 的 EmployeeSerializer 小节滞留「Employee 不继承 BaseModel，没有 is_active/created_at/updated_at 字段」——真值源 `apps/usermanagement/models.py:176` 为 `class Employee(BaseModel):`（docstring 明列五继承字段），且两文档自身下 4 行 EmployeeDetailSerializer 条目已列 created_at/updated_at/is_active，自相矛盾。P3 文档失真，零运行时影响。
+- **② contract_code 基线欠账（已消除，本批核销）**：BF-250 台账遗留 ③ 与 BF-249 残余「待后续批次统一重导」表述滞后于实际——git 直证：生产侧 contract_code 转只读随 3ec9e3f（2026-12-22，BF-246）入库（base_model_serializers.py:272 read_only_fields）；基线侧随 **39b07ec（2026-12-23，BF-249 基线重导）** 落入（`git show 39b07ec` 直证 ContractUpdate.contract_code 增 `"readOnly": true` 并删 maxLength、ContractUpdateRequest/PatchedContractUpdateRequest 删 contract_code 属性）；现基线 :19023-19028 与生产侧逐项一致。纯账本文字残留，非数据欠账。
+- **③ G-10 CI 护栏（非缺陷，有意边界）**：complete-patterns.md A-80「G-10 未落地边界」与 `core/tests/test_viewset_permission_single_source.py:87-88` 均载明拍板不落地、pytest 层为唯一防回潮机制；根 AGENTS.md §1.8 已作 G-10/G-11 编号消歧。维持不动，翻案需重走 §5.2 审批 + §5.4 沙盒期。
+
+### 二、修复内容（文档 ×2 + 守卫 ×1 + 账本加法）
+
+1. **文档订正**：两文档「注意」行统一替换为双声明口径——「Employee 继承 BaseModel（models.py:176），模型具备 recordcode/is_active/is_deleted/created_at/updated_at；但 EmployeeSerializer 显式白名单仅输出上述 13 字段，不含 is_active/created_at/updated_at（详情见 EmployeeDetailSerializer 19 字段白名单，BF-250 起）」。**关键口径**：必须同时声明列表白名单边界——只改「不继承→继承」会诱导维护者把三字段补进 EmployeeSerializer，直接破坏对外响应契约（§1.3 红线）。
+2. **CT-4 守卫**：新建 `apps/usermanagement/tests/test_employee_model_doc_consistency.py`（3 用例，不依赖数据库，锚点缺失/重复/文件缺失均 fail-closed，统一 pytest.fail）——2 参数化文档用例（旧失真句消失 + 继承声明在场 + 5 继承字段列出 + 白名单边界声明在场）+ 1 合并真值源锚用例（AST：Employee 基类含 BaseModel；EmployeeSerializer Meta.fields 13 字段且与 LIST_EXCLUDED isdisjoint；EmployeeDetailSerializer 19 字段且包含三字段）。
+3. **账本加法**：BF-250 条目「残余」行后插「残余闭环（2026-12-25，BF-256 核验留痕）」小节（沿 BF-243「残余闭环」先例结构，原句不回写）+ 本条目。
+
+### 三、验证证据（CT-4 先红后绿 + 门禁组，本地中间量，权威以 CI 为准 CT-7）
+
+- **先红后绿**：守卫建立、文档未改时 `pytest apps/usermanagement/tests/test_employee_model_doc_consistency.py -q` → **2 failed, 1 passed**（两条参数化红、真值源锚绿）；文档订正后复跑 → **3 passed**。
+- **定向回归（串行，BF-250 测试库同名冲突教训）**：见「四、验证矩阵」实测行。
+- **基线零漂移**：spectacular 重导至临时文件与 api-schema-baseline.json 逐字节一致（本批零序列化器/零 schema 改动，预期零漂移）；`scripts/generate_api_field_reference.py --check` → 「文档与真值一致」。
+- **护栏**：check_ledger_consistency.py / check_stale_pending.py（G-11）/ check_duplicate_invariants.py 全绿（BF-255 立项批已按规范词表【待决策】登记，无既存红）；ruff check / format --check / C90（mccabe=10）/ mypy --strict / 文件长度护栏全绿；`makemigrations --check --dry-run` → No changes detected。
+- **CT-7 工具链**：pytest 9.1.1 / ruff 0.17.1 / mypy 2.1.0 与 requirements/dev.txt 声明一致。
+
+### 四、编号说明与关联
+
+**编号说明**：登记前重扫——活账本最新 BF-255（【待决策】，BF-049 收口派生），BF-256 空闲；AGENTS.md 头部与 §10 首条均为 v3.8.9，本批升 **v3.8.10**（patch 进位：纯文档+测试补强批次沿 v3.8.2/v3.8.5 先例；新增 CT-4 守卫为 pytest 层测试文件、非 §1.8 CI 阻断护栏，不构成 minor 进位事由，对照 v3.8.0 系 §1.8 护栏枚举扩展）。
+
+**关联**：BF-250（本条为其台账遗留段三项的核验收口，其「残余闭环」小节为本批留痕载体）、BF-249（contract_code 欠账实际消除时点＝其基线重导 39b07ec，git 直证）、BF-246（contract_code 转只读生产侧 3ec9e3f）、A-80（G-10 拍板不落地记载）、BF-254（G-11 护栏，本批文案避触发词）、CT-4（先红后绿）、CT-7（CI 权威）、§1.3（响应契约红线，白名单边界声明之依据）。
+
+**残余**：零迁移、零状态机路径改动、零对外响应结构变更、零 schema 漂移、不改 employee_phone 明文口径与 BF-165 WAI 绊线断言、不改 scripts/ 护栏与 ci.yml、G-10 维持不落地。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-25*
