@@ -5,7 +5,7 @@
 
 退出码：
   0 = 全部通过
-  1 = 阻断项失败（G-0、G-1~G-3、G-5~G-9 任一命中）
+  1 = 阻断项失败（G-0、G-1~G-3、G-5~G-9、G-11 任一命中）
 
 用法：python scripts/check_duplicate_invariants.py
 """
@@ -16,6 +16,7 @@ import re
 import sys
 from pathlib import Path
 
+import check_stale_pending  # G-11 实现（BF-254 触限抽离，main 单一入口注入调用，DR-1）
 from line_metrics import iter_py_files, read_text
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
@@ -492,7 +493,9 @@ def check_g7_view_batch_delete_wired():
 
 def main(argv=None) -> int:
     global ROOT, BACKEND, FRONTEND
-    parser = argparse.ArgumentParser(description="重复代码回归护栏 (G-1~G-3、G-5~G-9)")
+    parser = argparse.ArgumentParser(
+        description="重复代码回归护栏 (G-1~G-3、G-5~G-9、G-11)"
+    )
     parser.add_argument(
         "--root", type=Path, default=None, help="扫描根目录(默认仓库根)"
     )
@@ -512,6 +515,11 @@ def main(argv=None) -> int:
     check_g7_view_batch_delete_wired()
     check_g8_enum_literals_absent()
     check_g9_batch_delete_user_kwonly_required()
+    # G-11 实现抽离至 check_stale_pending.py（本文件增 G-11 后实测 524>500 逻辑行触限，
+    # 按 BF-254 实施前拍板预案抽离）——main 仍单一入口：注入扫描根与 BLOCKING 聚合列表，
+    # 退出码语义与 ci.yml 调用方式不变（DR-1）。
+    check_stale_pending.set_scan_context(ROOT, BACKEND, FRONTEND, BLOCKING)
+    check_stale_pending.check_g11_stale_pending_confirmation()
 
     for item in BLOCKING:
         print(f"[BLOCK] {item}")

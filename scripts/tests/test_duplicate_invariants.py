@@ -1,4 +1,4 @@
-"""重复代码回归护栏（G-1~G-3、G-5~G-9）自测：每条不变量造一个复发夹具证红，干净镜像证绿。
+"""重复代码回归护栏（G-1~G-3、G-5~G-9、G-11）自测：每条不变量造一个复发夹具证红，干净镜像证绿。
 
 护栏：scripts/check_duplicate_invariants.py（进程内调用 main()，--root 注入夹具根）。
 """
@@ -483,3 +483,102 @@ def test_undecodable_nonempty_is_red(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(g, "read_text", lambda path: "")
     assert g.main(["--root", str(tmp_path)]) == 1
     assert "G-0" in capsys.readouterr().out
+
+
+# ---- G-11: 已拍板口径滞留「待拍板/待确认」指针拦截（BF-254）四态自测 ----
+# 夹具命名纪律：避开 secret/password/token/api_key 四词（kv 指纹护栏恒命中，BF-238 先例）。
+
+G11_STALE_LINE = (
+    "- **残余**：单价是否入 OC-3 表维持 `[待确认]`（BF-237 待拍板，本批不收敛）\n"
+)
+G11_EXEMPT_REL = "docs/BugFixed/Bug修复活账本.md"
+
+
+def _g11_green_mirror(tmp_path):
+    """干净镜像：G-2 必需服务文件在场，其余扫描根不存在 → 除 G-11 外全绿。"""
+    write(tmp_path / SVCS, "from .selectors import OperationLogSelector\n")
+
+
+def test_g11_exempt_anchor_hits_stay_green(tmp_path, capsys):
+    """态①：豁免锚所在行命中 → 行级豁免，恒绿（锚与 G11_LINE_EXEMPTS 首锚同源）。"""
+    _g11_green_mirror(tmp_path)
+    write(tmp_path / G11_EXEMPT_REL, G11_STALE_LINE)
+    assert g.main(["--root", str(tmp_path)]) == 0
+    assert "[RESULT] PASS" in capsys.readouterr().out
+
+
+def test_g11_non_exempt_hit_is_red(tmp_path, capsys):
+    """态②：非豁免路径命中（正向式「OC-3 …待确认」）→ G-11 阻断。"""
+    _g11_green_mirror(tmp_path)
+    write(tmp_path / "docs" / "Review" / "stale_report.md", G11_STALE_LINE)
+    assert g.main(["--root", str(tmp_path)]) == 1
+    assert "G-11" in capsys.readouterr().out
+
+
+def test_g11_reverse_word_order_hit_is_red(tmp_path, capsys):
+    """态②b：反向式窄窗口（「待确认」在前、「脱敏登记表」在后，审查报告 :112 词序）→ G-11 阻断。"""
+    _g11_green_mirror(tmp_path)
+    write(
+        tmp_path / "docs" / "Review" / "stale_report2.md",
+        "**发现 2（P2·待确认）** 脱敏登记表覆盖面过窄，仅登记 employee_phone。\n",
+    )
+    assert g.main(["--root", str(tmp_path)]) == 1
+    assert "G-11" in capsys.readouterr().out
+
+
+def test_g11_scripts_dir_not_scanned(tmp_path, capsys):
+    """态③：scripts/ 内目标文本不扫（护栏正则字面量与夹具自身含目标文本，防自命中）。"""
+    _g11_green_mirror(tmp_path)
+    write(
+        tmp_path / "scripts" / "check_stale_pending.py", f"# {G11_STALE_LINE.lstrip()}"
+    )
+    assert g.main(["--root", str(tmp_path)]) == 0
+    assert "[RESULT] PASS" in capsys.readouterr().out
+
+
+def test_g11_same_anchor_non_exempt_path_is_red(tmp_path, capsys):
+    """态④：同内容锚置于非豁免路径 → 红（证「路径+内容锚」二元组路径绑定真实生效）。"""
+    _g11_green_mirror(tmp_path)
+    write(tmp_path / "docs" / "Review" / "impersonating.md", G11_STALE_LINE)
+    assert g.main(["--root", str(tmp_path)]) == 1
+    assert "G-11" in capsys.readouterr().out
+
+
+def test_g11_segment_exempt_bf237_head_sections_stay_green(tmp_path, capsys):
+    """态①b：BF-237 段级豁免——## BF-237 起、### 五、止，段内命中恒绿；段外同级标题后命中红。"""
+    _g11_green_mirror(tmp_path)
+    # 行号自算（防拼接空行手工计数漂移）：段内命中行 5，段外命中行 13
+    fixture_lines = [
+        "## BF-237【已关闭】示例",  # 1
+        "",  # 2
+        "### 一、问题",  # 3
+        "",  # 4
+        "- 单价口径 [待确认] 待拍板",  # 5 段内 → 豁免
+        "",  # 6
+        "### 五、拍板记录",  # 7 段止点
+        "",  # 8
+        "已拍板。",  # 9
+        "",  # 10
+        "## BF-999【已关闭】示例",  # 11
+        "",  # 12
+        "- 单价口径 [待确认] 待拍板",  # 13 段外 → 判红
+        "",  # 14
+    ]
+    in_segment_lineno, out_segment_lineno = 5, 13
+    assert fixture_lines[in_segment_lineno - 1].startswith("- 单价口径")
+    assert fixture_lines[out_segment_lineno - 1].startswith("- 单价口径")
+    write(tmp_path / G11_EXEMPT_REL, "\n".join(fixture_lines) + "\n")
+    assert g.main(["--root", str(tmp_path)]) == 1  # 仅 BF-999 段外命中 → 红
+    out = capsys.readouterr().out
+    assert "G-11" in out
+    assert out.count("[BLOCK]") == 1  # 唯一阻断项
+    # 精确行号（BLOCK 文案经 as_posix 输出正斜杠相对路径）：段内行豁免、段外行判红
+    assert f"docs/BugFixed/{G11_EXEMPT_REL.split('/')[-1]}:{out_segment_lineno}" in out
+    assert (
+        f"docs/BugFixed/{G11_EXEMPT_REL.split('/')[-1]}:{in_segment_lineno}" not in out
+    )
+
+
+def test_g11_real_repo_green_anchor():
+    """真仓绿锚：无 --root 默认扫真实仓——7 处历史滞留 + 本批元文本全豁免 → PASS（零假红）。"""
+    assert g.main([]) == 0

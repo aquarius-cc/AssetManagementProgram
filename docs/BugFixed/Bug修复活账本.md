@@ -10777,7 +10777,7 @@ ci-cd.yml 仅构建 backend 主镜像（`context: ./asset_management_backend`，
 
 **验证矩阵**：`pytest scripts/tests -q` 全量 **289 passed**（含断言八新文件 8 例）；`check_ci_orchestration.py` [PASS]；`check_file_length_guard.py --print` exit 0；ruff 0.17.1（== dev.txt 钉版）`check scripts/` 本批 5 文件除存量外零告警、`format --check` 差异为存量（HEAD 基线同触发）；pre-commit 7 护栏全绿（BR-4 0 超长函数 / BR-6 245 业务文件 0 超限）。
 
-**CI 取证（真实 run 号，Fact-1）**：代码批 `88c24a6` 推送后——CI Pipeline run **`51615769904`**（head `88c24a6`）**16/16 job 全 success，「CI 汇总」check-run success，零非绿**；CD Pipeline run **`51624066753`**（同 head）部署门禁校验 success，security-gate 日志含 **`回查: CI 汇总: conclusion=success（https://github.com/aquarius-cc/AssetManagementProgram/actions/runs/51615769904/job/159566714107）`** + `✅ 回查名单全部通过，允许部署`——S5 的 details_url 留痕在真实 CI 日志中生效（较方案预期更强的直证）。
+**CI 取证（真实 run 号，Fact-1）**：代码批 `88c24a6` 推送后——CI Pipeline run **`51615769904`**（head `88c24a6`）**16/16 job 全 success，「CI 汇总」check-run success，零非绿**；CD Pipeline run **`51624066753`**（同 head）部署门禁校验 success，security-gate 日志含 **`回查: CI 汇总: conclusion=success（https://github.com/aquarius-cc/AssetManagementProgram/actions/runs/51615769904/job/159566714107）`** + `✅ 回查名单全部通过，允许部署`——S5 的 details_url 留痕在真实 CI 日志中生效（较方案预期更强的直证）。文档批 `eea9180` 推送触发的复绿 run **`51693634568`**（head `eea9180）**16/16 job 全 success，「CI 汇总」check-run success，零非绿**（2026-12-25 跑完后回填，非预写）。
 
 **已知边界（登记，不阻塞本次）**：平台元数据异常导致新旧 attempt 的 `started_at`/`created_at` 乱序（新 attempt 时间早于旧 attempt）时，S5 的最大键排序理论上仍可能选中旧 attempt 的 success。该判据为**推测**，基于 BF-169 同期出现 `created_at` 晚于 `updated_at` 的元数据不一致（见 §二时间戳异常，原样记录）；不阻塞本次收口。**复发时**收紧为「只认最新 workflow_run attempt 绑定的 check-run」并另行立项；该判据须配合平台元数据真实数据验证。
 
@@ -12148,7 +12148,7 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 
 ### 四、关联与残余
 
-- **关联**：BF-165（员工手机号口径，本批威胁模型 §3.2/§3.3 对齐其 WAI 结论）；BF-237（采购单价可见性，待产品拍板）；contract_view.py:86-87（OP-04 局部覆写先例）；CT-4（先红后绿）/CT-7（CI 权威）；backend-business-rules.md v1.36 §4.5 导出行；根级 AGENTS.md v3.8.4；complete-patterns.md A-76。
+- **关联**：BF-165（员工手机号口径，本批威胁模型 §3.2/§3.3 对齐其 WAI 结论）；BF-237（采购单价可见性，待产品拍板）；contract_view.py:86-87（OP-04 局部覆写先例）；CT-4（先红后绿）/CT-7（CI 权威）；backend-business-rules.md v1.36 §4.5 导出行；根级 AGENTS.md v3.8.4；complete-patterns.md A-76。——【2026-12-25 已知失准登记（BF-254）：「BF-237 待产品拍板」为时点记录已失准——BF-237 已于 2026-12-21 拍板口径①并关闭，BF-243/254 裁定单价不入 OC-3 登记表；原句保留不回写，已入 G-11 豁免（内容锚「采购单价可见性，待产品拍板」，与 complete-patterns A-76 关联行同锚）】
 - **范围外记录（不修）**：公共 `resolve_viewset_permissions` export_excel 短路（core/permissions.py:256-257）波及全仓 11 个导出端点，改公共优先级收益低于回归风险，仅局部收口本端点。若未来全仓统一收紧导出权限（如移除 auditor），须重评公共短路逻辑 + 全量导出端点回归测试，另立批次。
 - **残余**：无。本批纯权限声明面对齐，数据面 none() 兜底原样保留（纵深防御），零跨端契约变更、零迁移。
 
@@ -12513,7 +12513,7 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
   1. `core/field_visibility.py`：公开 `should_strip_purchase_price(request)`（封装既有 `_should_strip`，DR-1）+ 新增 `strip_purchase_price_from_snapshot(value)`（dict/list 双递归剔 `PURCHASE_PRICE_FIELDS` 键，幂等；**必须补 list 递归**——既有 `mask_sensitive_snapshot` 只递归 Mapping，快照实测含 list 形态，红测 fixture 实证）。
   2. `AssetOperationLogSerializer` 覆写 `to_representation`（非 `__init__`——before/after_data 是运行时模型值，构造期不存在）：非 system_admin 递归剥离两快照价格键；context 委托与 M-22 ip_address 同构，many=True 子实例经 root 可见；无 request（spectacular）不剥离 → schema 基线零 diff（过声明留痕）。一处改动覆盖全部 7 读端点。
   3. `operation_log_service.py:131-133`：`_to_json_safe` 后包 `mask_sensitive_snapshot`（OC-3 收口下沉到第二条写路径）；`mask_phone_number` 幂等，与读侧门控叠加无副作用。
-  4. **不把 `asset_purchase_price` 加入 `AUDIT_SENSITIVE_FIELD_MASKERS`**：管理员需审计真实前后价格；单价是否入 OC-3 表维持 `[待确认]`（BF-237 待拍板），不擅自收敛。
+  4. **不把 `asset_purchase_price` 加入 `AUDIT_SENSITIVE_FIELD_MASKERS`**：管理员需审计真实前后价格；单价是否入 OC-3 表维持 `[待确认]`（BF-237 待拍板），不擅自收敛。——【2026-12-24 订正：BF-237 已拍板口径①（2026-12-21），本项闭环＝不入 OC-3 表；见本节「残余闭环」】
   5. 前端零改动：后端在数据源头剔除，parsedChanges 与导出自动安全；前端再过滤会造第二实现（DR-1 风险）。
 - **验证记录（CT-4 先红后绿，现仓直证）**：
   - 先红：新建 `core/tests/test_operation_log_price_visibility.py`（6 角色 × 3 已确认端点 + 参数化补 4 共用序列化器视图 + 嵌套 dict/list 递归 + 写侧手机号掩码 + DB 明文锚点 + 无 request schema 锁）→ `29 failed, 19 passed`（28 条读侧泄漏断言 + 1 条写侧明文，失败面与预期精确对应）。
@@ -12521,7 +12521,14 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
   - 门禁：ruff check/format 全过；mypy（仓内口径，排除 tests）3 生产文件 0 错；`check_function_length_guard.py` PASS；`makemigrations --dry-run` No changes detected（零迁移）。
 - **编号说明**：登记前全仓重扫 `BF-243` 零命中；v4 方案原定 BF-238 已被 20261220 审查批占用（:12236 脱敏登记表盘点），顺延至 BF-243。
 - **关联**：BF-237（口径①采购单价仅 system_admin，本条为其在日志快照面的延伸收口）；BF-182/M-22（ip_address 按角色剔除模式先例，本条 to_representation 值级剔除为首次应用）；A-77（暴露面穷举补登日志快照面，见 complete-patterns.md）；BF-165（员工手机号 WAI 明文先例，写侧收口不推翻）；OP-05/OC-3（audit_sanitizer 唯一收口，本条下沉第二写路径）；CT-4（先红后绿）；CT-7（CI 权威）；DR-1（谓词/字段集单源）；`docs/Review/资产管理系统全仓审查报告20261221.md:16/:106-108`。
-- **残余**：`asset_purchase_price` 是否入 OC-3 脱敏登记表 `[待确认]`（BF-237 待拍板，本批不收敛）；写侧快照价格保持明文供管理员审计（拍板口径，非残余）。
+- **残余**：`asset_purchase_price` 是否入 OC-3 脱敏登记表 `[待确认]`（BF-237 待拍板，本批不收敛）；写侧快照价格保持明文供管理员审计（拍板口径，非残余）。——【2026-12-24 订正：已闭环＝不入 OC-3 表，见下节「残余闭环」】
+
+### 残余闭环（2026-12-24 订正，BF-254 拍板留痕）
+
+- **裁定（§5.2，用户 2026-12-24 书面批准）**：采购单价不属 OC-3 列举的日志 PII（身份证/手机号/密码/银行卡），**不入 `AUDIT_SENSITIVE_FIELD_MASKERS` 登记表**；登记表维持仅 `employee_phone`，`ip_address` 走 BF-182/M-22 角色剔除（BF-238 已盘点）。本项残余闭环＝上述裁定，上文两处 `[待确认]` 原句保留不回写。
+- **理由**：①管理员需审计真实前后价格——写侧剔除/掩码即破坏 system_admin 审计完整性；②机制不匹配——masker 仅对非空 str 生效，而 `log_operation` 中 `mask_sensitive_snapshot` 跑在 `_to_json_safe`（Decimal→str）之前，且 `mask_sensitive_snapshot` 不递归 list（`core/field_visibility.py` 已记此差异），价格字段入表亦不能正确脱敏。
+- **边界**：写侧审计快照明文落库（本条已落地）；读侧由 `AssetOperationLogSerializer.to_representation` + `strip_purchase_price_from_snapshot` 按角色剔除（BF-238 已落地）。零响应格式变更、零状态机变更、零迁移，§1.3/§5.4 不触发。
+- **配套（BF-254）**：CT-4 契约锁 `test_audit_snapshot_masking.py::TestPurchasePriceNotInMaskerRegistry`（先红后绿实证：临时入表→6 failed→恢复 61 passed）；复发护栏 G-11（滞留「待拍板/待确认」指针拦截）；生产注释订正 2 处 + `audit_sanitizer.py` 盘点注。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-22*
 
@@ -12986,3 +12993,51 @@ D-17（complete-patterns :1641 登记锚）、BF-252（编号顺延先例）、B
 - 父仓 `afeb209` 为 BF-253 文档翻牌提交；代码侧权威 run 归属后端子模块 `6936b35`（父仓 CI 以子模块 gitlink 为输入，全绿即覆盖）。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-24*
+
+---
+
+## BF-254【已关闭】采购单价不入 OC-3 登记表——§5.2 拍板落地 + 文档/注释滞留指针订正 + CT-4 契约锁 + 复发护栏 G-11｜来源：BF-243 残余「单价是否入 OC-3 脱敏登记表 [待确认]」闭环（2026-12-24 用户 §5.2 书面批准）
+
+> **登记口径**：单批文档/注释/测试面收口（零运行时行为变更、零迁移、零跨端契约变更、零 schema 漂移）；§1.3 无触发，§5.4 不触发沙盒期（G-11 为文档纪律护栏，落地即 0 违规——7 处历史滞留全豁免，沿 v3.5.1/v3.7.3/v3.8.0 先例）。编号登记前重扫：活账本最新 BF-253（:12936【已关闭】），BF-254 空闲无撞号。
+
+### 一、问题与定性
+
+BF-237 已于 2026-12-21 拍板口径①（单价仅 system_admin 可见）、BF-243 已于 2026-12-22 落地读侧门控并明确「不把 asset_purchase_price 加入 AUDIT_SENSITIVE_FIELD_MASKERS」，但多处仍滞留「[待确认]（BF-237 待拍板）」——已关闭条目挂已决残余、生产注释与已生效门控口径不一致、审查报告处置漏回填、历史指针失效。非运行时泄漏，属「已拍板口径」的文档/注释滞后残留。**真实风险**：若后续 AI/审查按滞留残余把单价加进 maskers，会破坏管理员审计真实前后价格的能力，且机制本身不匹配（masker 仅对非空 str 生效，`mask_sensitive_snapshot` 跑在 `_to_json_safe`（Decimal→str）之前、不递归 list）。
+
+### 二、裁定（§5.2，用户 2026-12-24 书面批准）
+
+采购单价不属 OC-3 列举的日志 PII（身份证/手机号/密码/银行卡），**不入 `AUDIT_SENSITIVE_FIELD_MASKERS` 登记表**；登记表维持仅 `employee_phone`，`ip_address` 走 BF-182/M-22 角色剔除（BF-238 已盘点）。写侧审计快照明文落库供 system_admin 审计真实前后价格；读侧由 `AssetOperationLogSerializer.to_representation` + `strip_purchase_price_from_snapshot` 按角色剔除。零响应格式变更、零状态机变更、零迁移。
+
+### 三、收口内容
+
+| # | 落点 | 内容 |
+|:--|:--|:--|
+| 1 | 活账本（本文件） | BF-243 :12487/:12495 行尾追加【2026-12-24 订正】+「残余闭环」小节（裁定/理由/边界/拍板留痕）；BF-236 §四关联行已知失准登记（原句不回写） |
+| 2 | 生产注释 3 处 | `core/field_visibility.py`（strip_purchase_price_from_snapshot docstring）/`asset_crud_serializers.py`（to_representation docstring）[待确认] 改已拍板口径；`core/audit_sanitizer.py` 仿盘点注补「PURCHASE_PRICE_FIELDS 刻意不入本表」 |
+| 3 | 审查报告 20261221 | :110/:112 处置行（仿 :23 范式，原文保留）+ :230 P1 第 1 项处置标记；:20 不回填（:23 已有 BF-251 处置）仅入 G-11 豁免 |
+| 4 | 威胁模型 V1.3 | §3.1 :44 `asset_purchase_price` 行订正（旧「非管理员禁止记录/[REDACTED]」写侧口径废弃→写侧明文+读侧剔除，沿 V1.2 订正先例）+ V1.3 修订行 + 头部版本戳 V1.1→V1.3（V1.2 脱同步加法说明） |
+| 5 | BBR v1.40 | §5.2 新增「审计快照脱敏边界」行（紧邻既有「脱敏」行）；版本三点同步 :4/:7/日志顶 |
+| 6 | complete-patterns v2.9.103 | A-77 OC-3 边界附注 + A-76 关联行已知失准登记（内容锚措辞不写裸行号）+ G 附表 G-11 行（CI 归属 ci.yml::backend-lint，编号与 A-80 G-10 vitest 提案消歧） |
+| 7 | CT-4 契约锁 | `core/tests/test_audit_snapshot_masking.py::TestPurchasePriceNotInMaskerRegistry`——PURCHASE_PRICE_FIELDS 三字段全集 isdisjoint(AUDIT_SENSITIVE_FIELD_MASKERS) + 显式钉住三字段集（防空集假绿）+ 三字段 str 透传 + employee_phone 仍掩码反证 |
+| 8 | 复发护栏 G-11 | `check_duplicate_invariants.py` 新增 `check_g11_stale_pending_confirmation`（详见 §四）；枚举同步 6 处（脚本头注/argparse、ci.yml:39、scripts/tests docstring、根级 §1.8+§10、complete-patterns G 附表） |
+| 9 | 根级 AGENTS.md v3.8.8 | §1.8 枚举补 G-11 + §10 变更日志 + 头部版本戳 |
+
+### 四、G-11 护栏设计（体量预案已拍板：压缩在 check_duplicate_invariants.py 内，未触 scripts/ 500 逻辑行上限则不抽独立模块）
+
+- **双正则**：① 有界窗口 `(?:单价|采购单价|asset_purchase_price|PURCHASE_PRICE_FIELDS|OC-3|脱敏登记表)[^\n]{0,40}(?:\[待确认\]|待拍板|待产品拍板)`；② 窄窗口反向式 `待确认[^\n]{0,12}脱敏登记表`（审查报告 :112「（P2·待确认）脱敏登记表覆盖面过窄」词序专用，窗口 12 防扩大误红面）。
+- **扫法**：.py + .md，`read_text` 单源（line_metrics，非空不可解码 fail-closed 沿 G-0，不复用只处理 .py 的 `_source()`）；排除 `scripts/` 目录（护栏正则字面量与红测夹具自身含目标文本防自命中；目录级排除——抽离模块亦天然不被自扫）。
+- **豁免（方案 A 拍板：文件路径+内容锚二元组，行级判定——行内含锚即豁免该行全部命中，零行号依赖）**：8 锚——活账本 `单价是否入 OC-3 表维持` / `` OC-3 脱敏登记表 `[待确认]` ``（含反引号区分 field_visibility 旧形态）/ `采购单价可见性，待产品拍板`；审查报告 `单价是否属 OC-3 敏感项` / `脱敏登记表覆盖面过窄` / `` `[待确认]`：`Rules_Fiels/backend-business-rules.md:179` ``；complete-patterns 同活账本③锚（DR-1 单常量双路径绑定）；活账本 BF-237 §一~§四段级（`## BF-237` 起、`### 五、` 止，H2/H3 标题定位防 §五/§六 误纳）。
+- **真仓留存 7 处命中全豁免**：审查报告 :20/:110/:112 + 活账本 :12122/:12487/:12495 + complete-patterns A-76 关联行 → 绿锚成立；生产注释 2 处因就地订正转绿。
+- **红绿自测四态**（scripts/tests/test_duplicate_invariants.py）：①豁免锚命中→绿 ②非豁免命中→红 ③scripts/ 内目标文本→不扫 ④同内容锚置非豁免路径→红（证同名锚路径绑定生效）。
+
+### 五、验证记录（CT-4 先红后绿，现仓直证）
+
+- **契约锁先红**：临时把三字段加入 maskers → `test_audit_snapshot_masking.py` 新类 5 条断言 + `test_operation_log_price_visibility.py::TestWriteSideSanitization::test_price_stays_plaintext_on_write` DB 明文锚点**双红（6 failed, 55 passed）**——失败面与预期精确对应。
+- **转绿**：恢复后 `test_audit_snapshot_masking.py + test_operation_log_price_visibility.py` **61 passed** 零回归。
+- **门禁与提交**：见 §六 CI 回填（加法口径，不回写本节）。
+
+### 六、关联
+
+BF-243（残余闭环本条，快照泄漏同根收口的口径裁定）、BF-237（口径①谓词单源，本条为其 OC-3 登记表归属裁定）、BF-238（读侧门控落地 + ip_address 盘点）、BF-182/M-22（ip_address 角色剔除先例）、BF-251（PURCHASE_PRICE_FIELDS 扩入 estimated_value）、BF-165（employee_phone WAI 口径，登记表唯一在册项）；OC-3/OP-05（audit_sanitizer 唯一收口）、DR-1（豁免锚单常量双路径）、CT-4（先红后绿）/CT-7（CI 权威）；`core/field_visibility.py` / `core/audit_sanitizer.py` / `scripts/check_duplicate_invariants.py`；BBR §5.2 v1.40、威胁模型 V1.3、complete-patterns v2.9.103 A-77/A-76/G 附表、根级 AGENTS.md v3.8.8。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-25*
