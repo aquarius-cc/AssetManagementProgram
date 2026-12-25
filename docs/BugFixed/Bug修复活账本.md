@@ -10724,7 +10724,7 @@ ci-cd.yml 仅构建 backend 主镜像（`context: ./asset_management_backend`，
 
 *登记人：AtomCode ｜ 状态：【已关闭】（本地先红后绿 + CI 首跑 16/16 全绿 job 级直证），2026-11-01 登记 / 同日转档*
 
-## BF-169【待决策】CI Pipeline run #169 attempt1 丢失 `CI 汇总` job——`if: always()` 必跑 gate 未执行而 run 仍判 success（平台侧一次性丢 job，重跑恢复）｜来源：2026-11-01 BF-167/168 转档推送（head `9b88650`）取证观察
+## BF-169【已关闭】CI Pipeline run #169 attempt1 丢失 `CI 汇总` job——`if: always()` 必跑 gate 未执行而 run 仍判 success（平台侧一次性丢 job，重跑恢复）｜来源：2026-11-01 BF-167/168 转档推送（head `9b88650`）取证观察
 
 ### 一、现象与定性
 
@@ -10755,6 +10755,35 @@ ci-cd.yml 仅构建 backend 主镜像（`context: ./asset_management_backend`，
 - 未复发 → 加固已于 v2.9.72 落地（fail-open 已闭合），维持【待决策】观测态；复发阈值 ≥2 次条款作为历史立项依据保留；下次 CI 取证时顺带复核汇总 job 存在性（动作已并入取证惯例）。
 
 *登记人：mimo ｜ 状态：【待决策】（加固已于 v2.9.72 落地、fail-open 闭合；平台侧一次性丢 job 定性不变，attempt2 重跑恢复；复发阈值 ≥2 次触发加固立项），2026-11-01*
+
+### 五、零 Bugs 收口（2026-12-25，S1–S5 加固 + 断言八重写）
+
+**范围**：仅脚本护栏/CI 门禁代码 + 测试 + 工作流配置/注释 + 文档；零业务代码、零迁移（CT-6 不适用）、零跨端契约变更、零 OpenAPI schema 漂移。§5.4 判定不触发沙盒期——纯护栏覆盖面扩展 + 测试补强，不改变 CI 阻断行为、不新增/收紧红线（沿 v3.8.0/v3.7.4 先例）。提交 `88c24a6`（代码批 6 文件：gate_recheck.py / check_ci_orchestration.py / 两测试文件 + test_ci_summary_name.py / ci-cd.yml / ci.yml）。
+
+**S1–S5 加固内容**：
+- **S1 合并判定单源（DR-1）**：`merge_states(base_state, base_details, summary_state, summary_details)` 为双名单与 CI 汇总唯一合并实现（fail > wait > pass，details 拼接），main() 唯一调用点，删原 :152-159 内联合并分支。
+- **S4 `_gh_api_json` 唯一 gh api 入口**：有界重试（`subprocess.TimeoutExpired` / stderr 5xx / 无 HTTP 状态码的网络类错误可重试；4xx 立即 RuntimeError fail-closed 不重试）+ deadline 全程传递（每轮循环开头判 remaining，timeout=min(30, remaining)，退避 `min(backoff*已重试, remaining)`）；`CD_API_MAX_RETRIES`/`CD_API_RETRY_BACKOFF_SECONDS` 经 env 传值（repo vars 可配，默认 2/2，非数值/负数 fail-closed、0 合法）；状态码正则只匹配 raw.stderr 并锚定 `(?m)(?:^|[\s(])HTTP [45]\d{2}(?:\)|\s|$)`，带 `# AI_REVIEW_NEEDED: regex validation required` 标记（AR-2，人工复查后移除）。
+- **S3 分页 + 多页解码 + 契约**：`_decode_json_stream` 基于 `raw_decode` 循环解析 `--paginate` 串联 JSON（`end <= idx` 防死循环、解码失败转 RuntimeError）；check-runs 查询加 `--paginate` 遍历全页；返回契约 `(conclusion, details_url)`——无候选 `(None, None)`、未完成 `("", url)`、完成 `(conclusion, url)`；`evaluate_summary(conclusion, details_url=None)` 四态文案分流（None→「无 check-run」、""→「未完成」可区分），success 传 url 时留痕一行、无 url 仍 `[]`。
+- **S5 取最新 + 绑定 + 留痕**：候选过滤 `name == CI_SUMMARY_CHECK_NAME and head_sha == sha`；排序键 `started_at or created_at`（不用 completed_at 作主键）；任一候选排序键为空 → 整体 `("", url)` → wait，绝不选中旧 attempt 终态；details_url 进 detail 行留痕。
+- **断言八重写（check_ci_orchestration.py）**：`audit_summary_check_name` 由全文子串匹配改为 `_job_blocks` 块内 `^    name:` 4 空格锚定解析 + 成对同种引号剥离（残缺/不配对引号判红不静默）——堵「注释同字串即假绿」面；断言八/九编号订正（原 audit_summary_check_name 与 audit_timeouts 重号断言八）、模块 docstring 补全六/八/九、PASS 文案增补 timeout 声明项；断言四（GATE_RECHECK_MARKER）零改动。
+- **工作流**：ci-cd.yml security-gate step env 增 `CD_API_MAX_RETRIES`/`CD_API_RETRY_BACKOFF_SECONDS`（与 WAIT_SECONDS/POLL_SECONDS 同构，`run:` 行原样）；ci.yml:557 注释口径订正为「15 个上游 job + 汇总自身 = 16」（needs 实列 15 项，仅注释）。
+
+**先红后绿证据（CT-4）**：
+- test_gate_recheck.py 先红 29 failed / 11 passed（11 绿为既有 evaluate 8 + 四态兼容 3，新逻辑全红）→ 实现后 40 passed；变异取证：临时改坏 `merge_states` wait 分支 → `test_merge_states_nine_matrix[pass-wait/wait-pass/wait-wait]` 3 红 → 还原 40 passed。
+- test_ci_summary_name.py（断言八夹具，DR-5 降级预案拆出）先红 2 failed（注释诱饵 + 真实改名假绿、ci-summary 块缺失假绿——恰为旧全文子串匹配的两个假绿面）→ 重写后 13 passed；变异取证：改真仓 ci.yml 汇总 name → 护栏 FAIL exit 1 → 还原 PASS exit 0（git diff 无残）。
+- 实施中修正的自身缺陷 3 处留痕：① `backoff_seconds=0` 被误判「超出 deadline」（实现缺陷，方案明确 0 合法，已修为立即重试不等待）；② 分页夹具语义错（`gh api --paginate` 由 gh CLI 单次进程拼接全部页输出，夹具改为单次返回拼接文本）；③ 本批引入 ruff 告警 F541/ISC004/I001/F401 已清零（存量 UP009/UP031/format 差异经 HEAD 基线对比区分，未擅改）。
+
+**DR-5 行数双口径实测（line_metrics LT-1 单源，逻辑行/物理行均 ≤500）**：gate_recheck.py 255/316、check_ci_orchestration.py 339/452、test_gate_recheck.py 239/347、test_ci_orchestration.py 309/430、test_ci_summary_name.py 48/92。test_ci_orchestration.py 并夹具后物理行曾达 503，按预批准降级预案拆出 test_ci_summary_name.py（ci.yml 护栏自测 `pytest ../scripts/tests -q` 全目录自动纳入；GUARD_REAL_REPO_ANCHORS 固定 6 项不受影响）。
+
+**验证矩阵**：`pytest scripts/tests -q` 全量 **289 passed**（含断言八新文件 8 例）；`check_ci_orchestration.py` [PASS]；`check_file_length_guard.py --print` exit 0；ruff 0.17.1（== dev.txt 钉版）`check scripts/` 本批 5 文件除存量外零告警、`format --check` 差异为存量（HEAD 基线同触发）；pre-commit 7 护栏全绿（BR-4 0 超长函数 / BR-6 245 业务文件 0 超限）。
+
+**CI 取证（真实 run 号，Fact-1）**：代码批 `88c24a6` 推送后——CI Pipeline run **`51615769904`**（head `88c24a6`）**16/16 job 全 success，「CI 汇总」check-run success，零非绿**；CD Pipeline run **`51624066753`**（同 head）部署门禁校验 success，security-gate 日志含 **`回查: CI 汇总: conclusion=success（https://github.com/aquarius-cc/AssetManagementProgram/actions/runs/51615769904/job/159566714107）`** + `✅ 回查名单全部通过，允许部署`——S5 的 details_url 留痕在真实 CI 日志中生效（较方案预期更强的直证）。
+
+**已知边界（登记，不阻塞本次）**：平台元数据异常导致新旧 attempt 的 `started_at`/`created_at` 乱序（新 attempt 时间早于旧 attempt）时，S5 的最大键排序理论上仍可能选中旧 attempt 的 success。该判据为**推测**，基于 BF-169 同期出现 `created_at` 晚于 `updated_at` 的元数据不一致（见 §二时间戳异常，原样记录）；不阻塞本次收口。**复发时**收紧为「只认最新 workflow_run attempt 绑定的 check-run」并另行立项；该判据须配合平台元数据真实数据验证。
+
+**复发条款保留**：§四「同类丢失复发 ≥2 次（不同 SHA/日期任一成立即计数）→ 立即升级加固立项」作为历史立项依据保留。本次零 Bugs 收口不消除该条款——平台侧丢 job 的定性不变（一次性、重跑恢复），本收口使该场景在门禁面从 fail-open 变 fail-closed 且加固面扩展至 S1–S5。
+
+*登记人：AtomCode ｜ 状态：【已关闭（零 Bugs 收口：S1–S5 + 断言八重写落地，先红后绿 + 两轮变异取证，CI/CD 真实 run 号直证；平台侧一次性丢 job 定性不变，复发 ≥2 次条款保留）】，2026-12-25*
 
 ## BF-170【已关闭】批次 2 P1 行级隔离三连——OP-01 员工域行级隔离旁路（employees action 裸 filter 任意登录用户可枚举全公司员工）+ OP-03 报废批量删除跨部门（不收 user 全表查找）+ OP-02 出库批量删除跨部门（同型，全仓唯一漏网）；配套 G-6/G-7 护栏（批量删除必须携带用户/视图必须接线）防再发｜来源：`docs/Review/merge-codegraph-audit-20261101.md` OP 表 OP-01/OP-02/OP-03（P1）+ 批次 2 执行方案 v1.1（拍板①②）
 
