@@ -582,3 +582,140 @@ def test_g11_segment_exempt_bf237_head_sections_stay_green(tmp_path, capsys):
 def test_g11_real_repo_green_anchor():
     """真仓绿锚：无 --root 默认扫真实仓——7 处历史滞留 + 本批元文本全豁免 → PASS（零假红）。"""
     assert g.main([]) == 0
+
+
+# ---------------- G-12 用户上下文失败关闭自测（B-47 后续批次） ----------------
+
+
+def _g12_green_mirror(tmp_path):
+    """干净镜像：G-2 必需服务文件在场 + 一合规 service/selector 文件（user 必填无守卫）→ 除 G-12 外全绿。"""
+    write(tmp_path / SVCS, "from .selectors import OperationLogSelector\n")
+    # 合规 service: user kw-only 必填、无条件调用作用域单源（G-12 双谓词下恒绿）
+    write(
+        tmp_path
+        / "asset_management_backend/apps/assetmanagement/services/compliant_service.py",
+        "from apps.assetmanagement.selectors.asset_selector import AssetSelector\n"
+        "\n"
+        "\n"
+        "def do_thing(recordcode, *, user):\n"
+        "    AssetSelector.ensure_asset_visible(obj.asset_recordcode, user)\n"
+        "    return recordcode\n",
+    )
+    # 合规 selector 单文件形态（unregisteredasset 用 selectors.py）
+    write(
+        tmp_path / "asset_management_backend/apps/unregisteredasset/selectors.py",
+        "from core.department_scope import get_asset_linked_queryset_for_user\n"
+        "\n"
+        "\n"
+        "def get_qs(user, qs):\n"
+        "    return get_asset_linked_queryset_for_user(user, qs)\n",
+    )
+
+
+def test_g12_user_param_default_in_service_red(tmp_path, capsys):
+    """判红①：services/ 中 user 形参带默认值（可选形态回潮）→ G-12 阻断。"""
+    _g12_green_mirror(tmp_path)
+    write(
+        tmp_path
+        / "asset_management_backend/apps/assetmanagement/services/bad_service.py",
+        "def do_thing(user=None):\n    return user\n",
+    )
+    assert g.main(["--root", str(tmp_path)]) == 1
+    assert "G-12" in capsys.readouterr().out
+
+
+def test_g12_user_param_default_kwonly_red(tmp_path, capsys):
+    """判红①b：kw-only user 带默认值（形态 B，与 G-9 同构）→ G-12 阻断。"""
+    _g12_green_mirror(tmp_path)
+    write(
+        tmp_path
+        / "asset_management_backend/apps/assetmanagement/services/bad_kwonly.py",
+        "def do_thing(*, user=None):\n    return user\n",
+    )
+    assert g.main(["--root", str(tmp_path)]) == 1
+    assert "G-12" in capsys.readouterr().out
+
+
+def test_g12_user_param_default_in_selector_red(tmp_path, capsys):
+    """判红①c：selectors/ 中 user 形参带默认值 → G-12 阻断（范围含 selectors）。"""
+    _g12_green_mirror(tmp_path)
+    write(
+        tmp_path
+        / "asset_management_backend/apps/assetmanagement/selectors/bad_selector.py",
+        "def get_by_code(asset_code, user=None):\n    return asset_code\n",
+    )
+    assert g.main(["--root", str(tmp_path)]) == 1
+    assert "G-12" in capsys.readouterr().out
+
+
+def test_g12_user_guard_calls_scope_source_red(tmp_path, capsys):
+    """判红②：If.test 含 user 且体部调用作用域单源（fail-open 守卫回潮）→ G-12 阻断。"""
+    _g12_green_mirror(tmp_path)
+    write(
+        tmp_path
+        / "asset_management_backend/apps/assetmanagement/services/bad_guard.py",
+        "from apps.assetmanagement.selectors.asset_selector import AssetSelector\n"
+        "\n"
+        "\n"
+        "def do_thing(asset, user):\n"
+        "    if user is not None:\n"
+        "        AssetSelector.ensure_asset_visible(asset, user)\n"
+        "    return asset\n",
+    )
+    assert g.main(["--root", str(tmp_path)]) == 1
+    assert "G-12" in capsys.readouterr().out
+
+
+def test_g12_guard_in_tests_dir_not_scanned(tmp_path, capsys):
+    """范围排除：tests/ 内守卫回潮不扫（与 G-6/G-9 口径一致）→ 恒绿。"""
+    _g12_green_mirror(tmp_path)
+    write(
+        tmp_path
+        / "asset_management_backend/apps/assetmanagement/tests/test_bad_guard.py",
+        "from apps.assetmanagement.selectors.asset_selector import AssetSelector\n"
+        "\n"
+        "\n"
+        "def test_x(asset, user):\n"
+        "    if user is not None:\n"
+        "        AssetSelector.ensure_asset_visible(asset, user)\n",
+    )
+    assert g.main(["--root", str(tmp_path)]) == 0
+    assert "[RESULT] PASS" in capsys.readouterr().out
+
+
+def test_g12_guard_in_migrations_dir_not_scanned(tmp_path, capsys):
+    """范围排除：migrations/ 内守卫回潮不扫 → 恒绿。"""
+    _g12_green_mirror(tmp_path)
+    write(
+        tmp_path
+        / "asset_management_backend/apps/assetmanagement/migrations/bad_guard.py",
+        "from apps.assetmanagement.selectors.asset_selector import AssetSelector\n"
+        "\n"
+        "\n"
+        "def migration_x(asset, user):\n"
+        "    if user is not None:\n"
+        "        AssetSelector.ensure_asset_visible(asset, user)\n",
+    )
+    assert g.main(["--root", str(tmp_path)]) == 0
+    assert "[RESULT] PASS" in capsys.readouterr().out
+
+
+def test_g12_out_of_scope_app_not_scanned(tmp_path, capsys):
+    """范围限定：非 assetmanagement/unregisteredasset 应用域内守卫回潮不扫 → 恒绿。"""
+    _g12_green_mirror(tmp_path)
+    write(
+        tmp_path / "asset_management_backend/apps/usermanagement/services/bad_guard.py",
+        "from apps.assetmanagement.selectors.asset_selector import AssetSelector\n"
+        "\n"
+        "\n"
+        "def do_thing(asset, user):\n"
+        "    if user is not None:\n"
+        "        AssetSelector.ensure_asset_visible(asset, user)\n",
+    )
+    assert g.main(["--root", str(tmp_path)]) == 0
+    assert "[RESULT] PASS" in capsys.readouterr().out
+
+
+def test_g12_real_repo_green_anchor():
+    """真仓绿锚：无 --root 默认扫真实仓——提交 1-3 已收口 35 签名 + 25 守卫 → G-12 0 违规 PASS。"""
+    assert g.main([]) == 0

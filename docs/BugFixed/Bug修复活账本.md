@@ -13117,3 +13117,21 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 **残余**：零迁移、零状态机路径改动、零对外响应结构变更、零 schema 漂移、不改 employee_phone 明文口径与 BF-165 WAI 绊线断言、不改 scripts/ 护栏与 ci.yml、G-10 维持不落地。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-25*
+
+---
+
+## BF-257【已关闭】B-47 后续批次——user 上下文失败关闭收口（35 签名必填 + 25 守卫删除 + 机制层 None 拒绝 + 孤儿 FK 受控）+ 复发护栏 G-12 + B15 条款｜来源：Rules_Fiels/Duplicate_Codes/complete-patterns.md B-47（:861 留存 6 处 + :867 精确清点立项，2026-12-25 用户 §5.2 结构化拍板）
+
+**证据**：B-47 账本 :861-867 留存与清点段（damaged_asset_selector.py:57、asset_lifecycle_mixin.py:325/362/390/418/457 六处守卫；:866 透传状态经现网核认为陈旧——damaged_asset_view.destroy:121、repair_asset_view.destroy:190 已传 `user=request.user`）；机制层 `core/department_scope.py:47` `get_department_codes_for_user(None)` 原走 `get_employee_for_user(None)` 撞 `user.auth_username` 抛 AttributeError（fail-loud），`if user:` truthy 守卫对假值非 None 放行（fail-open）；可空 FK（RepairAsset/BrokenAsset/LostAsset 的 asset_recordcode null=True）为 NULL 时守卫跳过、审计日志 `obj.asset_recordcode.asset_code` 触发 AttributeError 500；HardDiskSN.asset_recordcode FK 无 null=True（NOT NULL），create 缺失时撞 DB 完整性异常被按 harddisk_sn_code 错误字段映射。
+
+**根因**：签名/守卫层 fail-open 纪律缺口——`user` 形参可选默认值 + `if user ...` 条件守卫包裹作用域单源，使「无用户上下文」被解释为「不校验/无限制」而非「拒绝」；叠加可空 FK 跳过校验后空指针属性访问。HTTP 路径 user 已 100% 透传，残留旁路仅影响测试直调与显式 None 调用。
+
+**修复方案（四提交，2026-12-25 落地）**：① 机制层失败关闭——`get_department_codes_for_user(None)`→`[]`、`get_employee_for_user(None)`→`None`（AUD-21 最严兜底同口径），三作用域函数对 None 一律拒绝；② B-47 留存 6 处收口——新模块 `apps/assetmanagement/services/asset_lifecycle_visibility.py` 承载 `_visible_asset_of` 单源（孤儿 FK 抛 ASSET_NOT_FOUND 受控错误、消 9 处 type: ignore[union-attr]），mixin 5 处 + damaged_selector:57 守卫删除，7 签名 kw-only 必填，测试补全 18 处；③ 全仓守卫与签名统一——19 处守卫删除（含 hard_disk:47 两段式保留输入校验），15 service + 13 selector 签名必填，HardDiskSNService.create 新增 MISSING_ASSET_RECORDCODE 输入校验，测试补全 206 处（AssetService 继承 AssetLifecycleMixin 归并、test_outasset 旧语义改写 + None→空集红测），非 B12 五处不动；④ 复发护栏 G-12 + B15 条款——`scripts/check_user_context.py` 独立模块（双判红谓词=签名默认值回潮 + fail-open 守卫回潮，范围 assetmanagement+unregisteredasset 四形态谓词，set_scan_context 注入 _iter_ast_trees/G6_G7_EXEMPT，main 单一入口），scripts/tests 红绿夹具 +8、变异敏感性直证，backend-business-rules.md B15 条款 v1.41。
+
+**验证记录**：全量 **2055 passed**；覆盖率 Service 层 **98% ≥ 90**（TOTAL 98% ≥ 80）；`ruff check`+`format`+C90 全绿；`mypy --strict` 37 文件零错；`check_file_length_guard` PASS（mixin 490 / G-12 模块 142 / 主脚本 462 均 ≤500）；`check_duplicate_invariants` 含 G-12 全 PASS（真仓 0 违规，变异探针判红→还原复绿）；`spectacular --validate` 零漂移（Warnings 16/Errors 19 与基线逐字一致）；scripts/tests 52 passed。零迁移（CT-6 不适用）、`@action` 签名未变（schema 免重导）、跨端契约不动、§1.3 无触发。**§5.4 不触发沙盒期**——落地前实测真仓 0 违规，属护栏覆盖面扩展而非红线收紧（沿 v3.5.1/v3.7.3/v3.7.4/v3.8.0 先例）。**[HALT] 审批依据**：2026-12-25 用户结构化拍板（G-12 独立模块+注入形态 / MISSING_ASSET_RECORDCODE 错误码 / §5.2 批准 B15+B-47+G-12 按 4 提交实施）。本地数字为中间量，权威以 CI 为准（CT-7）。
+
+**关联**：B-47（本条为其 :861 留存 6 处 + :867 精确清点立项的收口落地）、A-73（recycle 收口先例）、A-52（必填无跳过先例）、BF-232（B-47 活账本侧镜像）、BF-254（G-11 护栏与独立模块抽离先例，本批文案避其触发词）、G-9（批删 user kw-only 必填，G-12 为其全量 user 形参扩展）、backend-business-rules.md B14/B15（签名纪律成文）、CT-4（先红后绿）、CT-7（CI 权威）。
+
+**残余**：零迁移、零状态机路径改动、零对外响应结构变更、零 schema 漂移、跨端契约不动；G-4 免注册（MISSING_ASSET_RECORDCODE 经 error_code 双出口透传，无需登记）；非 B12 五处守卫维持不动。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-25*

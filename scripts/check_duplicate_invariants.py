@@ -5,7 +5,7 @@
 
 退出码：
   0 = 全部通过
-  1 = 阻断项失败（G-0、G-1~G-3、G-5~G-9、G-11 任一命中）
+  1 = 阻断项失败（G-0、G-1~G-3、G-5~G-9、G-11、G-12 任一命中）
 
 用法：python scripts/check_duplicate_invariants.py
 """
@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 import check_stale_pending  # G-11 实现（BF-254 触限抽离，main 单一入口注入调用，DR-1）
+import check_user_context  # G-12 实现（B-47 后续批次，逼近 500 逻辑行上限沿 G-11 先例抽离，main 单一入口注入调用，DR-1）
 from line_metrics import iter_py_files, read_text
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
@@ -494,7 +495,7 @@ def check_g7_view_batch_delete_wired():
 def main(argv=None) -> int:
     global ROOT, BACKEND, FRONTEND
     parser = argparse.ArgumentParser(
-        description="重复代码回归护栏 (G-1~G-3、G-5~G-9、G-11)"
+        description="重复代码回归护栏 (G-1~G-3、G-5~G-9、G-11、G-12)"
     )
     parser.add_argument(
         "--root", type=Path, default=None, help="扫描根目录(默认仓库根)"
@@ -520,6 +521,13 @@ def main(argv=None) -> int:
     # 退出码语义与 ci.yml 调用方式不变（DR-1）。
     check_stale_pending.set_scan_context(ROOT, BACKEND, FRONTEND, BLOCKING)
     check_stale_pending.check_g11_stale_pending_confirmation()
+    # G-12 实现抽离至 check_user_context.py（本文件当前 457 逻辑行，增 G-12 后将逼近
+    # 500 上限，沿 G-11 先例抽离）——main 仍单一入口：注入扫描根、BLOCKING 聚合列表、
+    # AST 遍历器与豁免名单，退出码语义与 ci.yml 调用方式不变（DR-1）。
+    check_user_context.set_scan_context(
+        ROOT, BACKEND, BLOCKING, _iter_ast_trees, G6_G7_EXEMPT
+    )
+    check_user_context.check_g12_user_context_fail_closed()
 
     for item in BLOCKING:
         print(f"[BLOCK] {item}")
