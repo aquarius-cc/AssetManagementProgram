@@ -2878,14 +2878,14 @@ F-P2-8~13 六票批量执行（用户拍板 D1 补实现 / D2 取消不回退 / 
 
 ---
 
-## BF-049【部分关闭】导出端点 OpenAPI 未声明其实际支持的筛选参数 2026-09-26
+## BF-049【已关闭·已修复】导出端点 OpenAPI 未声明其实际支持的筛选参数 2026-09-26
 
 ### 〇、元信息
 
 - **登记日期**：2026-09-26（来源：BF-047 收尾时新发现）
 - **修复日期**：2026-09-26
 - **严重级别**：P3（文档失真，不影响运行时行为）
-- **状态**：✅ 已修复（**部分修复**，见「六、边界与未修部分」；回归屏障：`apps/usermanagement/tests/test_employee_openapi_contract.py`）
+- **状态**：✅ 已修复（回归屏障：`apps/usermanagement/tests/test_employee_openapi_contract.py`；2026-12-25 收口翻牌，原「部分修复」所指可选改进已另立 BF-255，见「六、边界」注记）
 - **影响范围**：`core/schema.py`（新增）、`core/excel_export/{mixin,schema}.py`、`apps/usermanagement/views/employee_view.py`（后端）
 - **提交**：`18c22c7`
 
@@ -2944,10 +2944,12 @@ xlsx 二进制响应触发 `_is_list_view() == False` → **整个筛选参数�
 
 **真正的可选改进**（不在本条范围）：若将来这些端点也接入筛选，应先改运行时（覆写 `get_export_queryset()` 跑 `filter_queryset`），再让文档追上；**禁止**反向操作（只给文档加参数）。新增护栏 `test_bare_asset_exports_not_overstated` 负责在"文档超前于运行时"时报警。
 
+> **【2026-12-25 收口注记（BF-049 翻牌依据）】** 上述「可选改进」定性为**非缺陷**——只声明 `limit`/`offset` 与运行时一致，属如实文档。已另立 **BF-255**【待产品拍板·非缺陷】登记「导出=当前筛选结果」的规格-实现口径分歧（`Project_Requirements/01-业务需求/09-数据导入导出规范.md` §2.1 要求筛选导出 vs 实现为全量+行级权限），本条关闭**不依赖其落地**。**重开条件＝任一裸导出端点接入 `filter_queryset`**（届时文档侧与运行时侧护栏须同批翻转）。护栏已于本批升级为**基线动态枚举**（扣员工/operation-logs/audit-logs 三类豁免，12 条裸导出全量纳入，fail-closed）+ 运行时侧对称断言（OS-7 双向）。
+
 ### 七、遗留
 
 - 本地无 `oasdiff`，breaking 判定依赖 CI `api-schema-check` job。
-- `securitySchemes` 为空（全局 `SECURITY` 却引用 `BearerAuth`）属**存量**缺陷（HEAD 即如此），另立条目跟进。
+- `securitySchemes` 为空（全局 `SECURITY` 却引用 `BearerAuth`）属**存量**缺陷（HEAD 即如此），另立条目跟进。→ **已另立 BF-051 跟进并于 2026-09-26 关闭**（commit `5ed31d6`：`apps/authusermanagement/schema.py` 注册 `JWTCookieAuthenticationExtension` 物化 BearerAuth + cookieJWT 双 scheme，基线已含，`test_openapi_security_schema.py` 7 用例锁「零悬空引用」）——原「另立条目跟进」为登记漂移，非未修 Bug。
 
 *登记人：opencode ｜ 状态：已修复（部分），2026-09-26*
 
@@ -13041,3 +13043,35 @@ BF-237 已于 2026-12-21 拍板口径①（单价仅 system_admin 可见）、BF
 BF-243（残余闭环本条，快照泄漏同根收口的口径裁定）、BF-237（口径①谓词单源，本条为其 OC-3 登记表归属裁定）、BF-238（读侧门控落地 + ip_address 盘点）、BF-182/M-22（ip_address 角色剔除先例）、BF-251（PURCHASE_PRICE_FIELDS 扩入 estimated_value）、BF-165（employee_phone WAI 口径，登记表唯一在册项）；OC-3/OP-05（audit_sanitizer 唯一收口）、DR-1（豁免锚单常量双路径）、CT-4（先红后绿）/CT-7（CI 权威）；`core/field_visibility.py` / `core/audit_sanitizer.py` / `scripts/check_duplicate_invariants.py`；BBR §5.2 v1.40、威胁模型 V1.3、complete-patterns v2.9.103 A-77/A-76/G 附表、根级 AGENTS.md v3.8.8。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-25*
+
+---
+
+## BF-255【待决策】导出端点「当前筛选结果」口径——需求规格与实现分歧登记（BF-049 收口派生，零代码变更）
+
+> **登记口径**：本条为**需求裁决登记**，**非缺陷**、非 Bug 修复批次——零代码变更、零迁移、零跨端契约变更、零 schema 漂移；标题状态取账本一致性护栏规范词表（2026-11-19 校准批）之【待决策】，「待产品拍板」语义即此。编号登记前重扫：活账本最新 BF-254（【已关闭】），BF-255 空闲无撞号。G-11 纪律：本条目主题词与待定措辞不同行共存，不触发滞留指针拦截。
+
+### 一、分歧事实
+
+- **需求规格**（`Project_Requirements/01-业务需求/09-数据导入导出规范.md` §2.1，V1.0 2026-07-09）：资产列表/出库记录/回收记录三行导出内容均写明「**当前筛选条件下的**所有资产/出库记录/回收记录」；同行审计日志为「指定时间范围」口径，且其端点名 `GET /asset-logs/export/` 与实际实现 `/api/v1/audit-logs/export/` 不符（附带分歧，一并待裁决）。
+- **现行实现**：12 个裸 Mixin 导出端点（含 BF-099 新增 harddisk-sn / unregistered-assets）为「**缺省全量** + 行级权限约束 + `EXPORT_MAX_ROWS` 兜底 + limit/offset 分批」口径——OpenAPI 只声明 `limit`/`offset`，与运行时一致（BF-049 已证如实）；`operation-logs` / `audit-logs` 两个自实现 APIView 已支持筛选；员工导出已支持（BF-049 主体修复）。
+- **定性**：规格 V1.0 早于实现演进，实现口径（基线描述、护栏、前端 9 组件「导出全部」语义）已围绕「全量导出」固化。规格是否仍有效属**产品裁决**，工程师不得自行选边（OS-5 双向红线：文档与运行时必须一致，当前二者自洽）。
+
+### 二、若拍板「按规格实现筛选导出」（方案 B 要点，顺序颠倒即造新 Bug）
+
+1. 逐端点对齐对应 list 的 `filterset_fields` / `search_fields` / `ordering_fields`（OS-3/OS-9），小步推进，每端点独立提交；
+2. `filter_queryset` 只能叠加在 `get_queryset()` 之上（后者已含行级隔离，B12）；`damaged_asset_view.py` 的 `apply_pending_approval_filter` 必须保留在**最内层**，否则 approved/rejected 行泄入「待报废」导出（P2-04 回归）；
+3. **禁改 Mixin 默认实现**：`test_export_excel.py` 的 `_FakeView` 以 `request=None` 调用，解引用即炸；且 `test_default_export_queryset_delegates_to_get_queryset` 正向锁死「默认原样返回 `get_queryset()`」——只能逐 ViewSet 覆写 `get_export_queryset`；
+4. 先 DB 级测试证明「导出行集合 == 当前筛选后的列表可见集合」且角色越权不可放大，再逐 ViewSet 设 `force_filter_discovery_actions = frozenset({"export_excel"})`（**方法名，非 url_path**，OS-2 静默失效坑）；禁全局 AutoSchema 覆写（OS-1）与手工 parameters 削平 enum（OS-7）；
+5. 基线重导 + 双向护栏期望集同批翻转（文档侧参数集断言与运行时侧对称断言，`test_employee_openapi_contract.py` 2026-12-25 已动态化，新增端点自动纳入）；
+6. **前端联动**：BF-099 后 9 个组件「导出全部」走 `exportFromServer` 但未传筛选参数（仅 AuditLog 传）——若目标是「导出当前筛选结果」，前端须同步透传，否则后端能力不可被感知；
+7. `DamagedAssetViewSet` 白名单语义升级点：若其接入审批状态筛选，`test_bare_export_views_do_not_consume_filters` 的非筛选白名单断言须同批调整。
+
+### 三、若拍板「维持全量口径」
+
+正式废弃/修订规格 09 §2.1 三行表述（加法注记已落，见该文档），本条翻牌【已关闭·口径维持】。
+
+### 四、关联
+
+BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸导出接入 filter_queryset）、BF-099（新增两条裸导出端点）、BF-047（`get_export_queryset` 覆写扩展点契约）、BF-236（导出权限局部收窄先例）、OS-1~OS-9（backend-business-rules.md §4.8）；B12（行级隔离）、P2-04（damaged 导出恒 pending）。
+
+*登记人：AtomCode ｜ 状态：【待决策】，2026-12-25*
