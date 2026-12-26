@@ -1,0 +1,259 @@
+{
+  "mode": "dev",
+  "baseUrl": "http://127.0.0.1:5173",
+  "readings": [
+    {
+      "itemId": "commonlist-outasset",
+      "url": "/main/outassetdetails",
+      "theme": "light",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(255, 255, 255)",
+      "hover": "rgb(245, 247, 250)",
+      "fixedBefore": null,
+      "fixedHover": null,
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(255, 255, 255)",
+        "hover": "rgb(245, 247, 250)"
+      },
+      "settleMs": 410
+    },
+    {
+      "itemId": "commonlist-damaged",
+      "url": "/main/damagedassetdetails",
+      "theme": "light",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(255, 255, 255)",
+      "hover": "rgb(245, 247, 250)",
+      "fixedBefore": null,
+      "fixedHover": null,
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(255, 255, 255)",
+        "hover": "rgb(245, 247, 250)"
+      },
+      "settleMs": 403
+    },
+    {
+      "itemId": "direct-auditlog",
+      "url": "/main/auditlogdetails",
+      "theme": "light",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(255, 255, 255)",
+      "hover": "rgb(245, 247, 250)",
+      "fixedBefore": null,
+      "fixedHover": null,
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(255, 255, 255)",
+        "hover": "rgb(245, 247, 250)"
+      },
+      "settleMs": 497
+    },
+    {
+      "itemId": "fixed-role",
+      "url": "/main/roledetails",
+      "theme": "light",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(255, 255, 255)",
+      "hover": "rgb(245, 247, 250)",
+      "fixedBefore": "rgb(255, 255, 255)",
+      "fixedHover": "rgb(245, 247, 250)",
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(255, 255, 255)",
+        "hover": "rgb(245, 247, 250)"
+      },
+      "settleMs": 515
+    },
+    {
+      "itemId": "fixed-authuser",
+      "url": "/main/authusermanage",
+      "theme": "light",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(255, 255, 255)",
+      "hover": "rgb(245, 247, 250)",
+      "fixedBefore": "rgb(255, 255, 255)",
+      "fixedHover": "rgb(245, 247, 250)",
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(255, 255, 255)",
+        "hover": "rgb(245, 247, 250)"
+      },
+      "settleMs": 495
+    },
+    {
+      "itemId": "dialog-dept-batch-add",
+      "url": "/main/departmentmanagement",
+      "theme": "light",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(255, 255, 255)",
+      "hover": "rgb(245, 247, 250)",
+      "fixedBefore": null,
+      "fixedHover": null,
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(255, 255, 255)",
+        "hover": "rgb(245, 247, 250)"
+      },
+      "settleMs": 470
+    },
+    {
+      "itemId": "expand-grouped",
+      "url": "/main/assetdetails/grouped",
+      "theme": "light",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": null,
+      "hover": null,
+      "fixedBefore": null,
+      "fixedHover": null,
+      "expandBg": "rgb(29, 30, 31)",
+      "expected": {
+        "before": "rgb(255, 255, 255)",
+        "hover": "rgb(245, 247, 250)"
+      },
+      "settleMs": null
+    },
+    {
+      "itemId": "commonlist-outasset",
+      "url": "/main/outassetdetails",
+      "theme": "dark",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(29, 30, 31)",
+      "hover": "rgb(43, 43, 44)",
+      "fixedBefore": null,
+      "fixedHover": null,
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(29, 30, 31)",
+        "hover": "rgb(43, 43, 44)"
+      },
+      "settleMs": 435
+    },
+    {
+      "itemId": "commonlist-damaged",
+      "url": "/main/damagedassetdetails",
+      "theme": "dark",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(29, 30, 31)",
+      "hover": "rgb(43, 43, 44)",
+      "fixedBefore": null,
+      "fixedHover": null,
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(29, 30, 31)",
+        "hover": "rgb(43, 43, 44)"
+      },
+      "settleMs": 400
+    },
+    {
+      "itemId": "direct-auditlog",
+      "url": "/main/auditlogdetails",
+      "theme": "dark",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(29, 30, 31)",
+      "hover": "rgb(43, 43, 44)",
+      "fixedBefore": null,
+      "fixedHover": null,
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(29, 30, 31)",
+        "hover": "rgb(43, 43, 44)"
+      },
+      "settleMs": 431
+    },
+    {
+      "itemId": "fixed-role",
+      "url": "/main/roledetails",
+      "theme": "dark",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(29, 30, 31)",
+      "hover": "rgb(43, 43, 44)",
+      "fixedBefore": "rgb(29, 30, 31)",
+      "fixedHover": "rgb(43, 43, 44)",
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(29, 30, 31)",
+        "hover": "rgb(43, 43, 44)"
+      },
+      "settleMs": 477
+    },
+    {
+      "itemId": "fixed-authuser",
+      "url": "/main/authusermanage",
+      "theme": "dark",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(29, 30, 31)",
+      "hover": "rgb(43, 43, 44)",
+      "fixedBefore": "rgb(29, 30, 31)",
+      "fixedHover": "rgb(43, 43, 44)",
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(29, 30, 31)",
+        "hover": "rgb(43, 43, 44)"
+      },
+      "settleMs": 493
+    },
+    {
+      "itemId": "dialog-dept-batch-add",
+      "url": "/main/departmentmanagement",
+      "theme": "dark",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": "rgb(29, 30, 31)",
+      "hover": "rgb(43, 43, 44)",
+      "fixedBefore": null,
+      "fixedHover": null,
+      "expandBg": null,
+      "expected": {
+        "before": "rgb(29, 30, 31)",
+        "hover": "rgb(43, 43, 44)"
+      },
+      "settleMs": 482
+    },
+    {
+      "itemId": "expand-grouped",
+      "url": "/main/assetdetails/grouped",
+      "theme": "dark",
+      "mode": "dev",
+      "status": "OK",
+      "error": null,
+      "before": null,
+      "hover": null,
+      "fixedBefore": null,
+      "fixedHover": null,
+      "expandBg": "rgb(29, 30, 31)",
+      "expected": {
+        "before": "rgb(29, 30, 31)",
+        "hover": "rgb(43, 43, 44)"
+      },
+      "settleMs": null
+    }
+  ],
+  "failures": []
+}
