@@ -273,6 +273,8 @@ element-plus:552KB（独立 chunk, 含图标）
 预压缩: 24 个 .gz 与 js 同 hash 命名, gzip_static 可直接命中
 ```
 
+> **【2026-12-26 BF-262 口径订正注记（加法，上行实测块原文不回写）】** 上块为 **BF-004 当时的构建实测**，其中「echarts: 604KB（独立 chunk）」的口径**已被后续 MA-14 批推翻**——现行 `vue-assetmanagement/vite.config.ts:207-211` 的 echarts manualChunk 分支**已注释停用**（【MA-14 备选已启用】：vue 运行时前置固定 vendor + echarts 改异步组件后，仍被 entry 静态预载 rolldown 对 manualChunk 的 preload 策略卷入，故去掉独立 chunk、让其自然并入懒路由 chunk）。即**当前构建无独立 echarts chunk**，「604KB 独立 chunk / 仅进入仪表盘路由时加载」不再成立；`exceljs` / `element-plus` / `vendor` 三域拆分仍在位（:212-214）。本订正仅澄清口径漂移，不改 BF-004 历史实测记录（历史条目不回溯改写纪律）；P7-3 生产窗口验证（8-5）的「vendor 巨型 chunk + 预压缩产物比对」须按**现行分块口径**执行，勿以本块 604KB 为期望值。
+
 ### 四、安全性论证与已知边界
 
 1. **无跨端契约影响**：仅构建分块策略与传输层优化，业务逻辑零改动
@@ -321,6 +323,8 @@ element-plus:552KB（独立 chunk, 含图标）
 | 5 | 回滚 SOP：标准流程(备份前置/migrate 下界/--plan 预览//health 断言)、回滚下界表、蓝绿暂缓决策、演练延后决策 | docs/RollbackSOP.md |
 | 6 | 删除嵌套死配置 asset_management_backend/.github/ | 已删除 |
 
+> **【2026-12-26 BF-262 账实订正注记（加法，上行交付表原文不回写）】** 上表第 5 行曾将 `docs/RollbackSOP.md` 列为**已交付**，但该文件**实际从未入库**（全仓 glob 0 命中；ci-cd.yml:273 与下方「五、遗留事项」均引用其 §4/§5 章节，属**账实失真**）。BF-262 阶段 6 已**补齐新建** `docs/RollbackSOP.md`（内容按本条交付表第 5 行口径 + ci-cd.yml 现值还原：标准流程 / 回滚下界表含 notification/0002 ROLLBACK_NOOP_REASON 锚 / §4 决策记录 / §5 演练延后与 deploy-staging 有意未注册）。历史交付表不回溯改写，本注记为权威订正载体。
+
 ### 三、安全性论证
 
 1. **prune 不危及回滚**：latest + PROD_IMAGE_SHA 双排除，任何时刻保留 ≥"当前+前一版"两个镜像
@@ -347,6 +351,8 @@ element-plus:552KB（独立 chunk, 含图标）
 
 - 回滚演练延后至 staging 落地或 CI 无状态演练方案立项(RollbackSOP.md §4 决策记录)
 - deploy-staging 未在新 ci-cd.yml 中注册——真实部署方案确定后补充
+
+> **【2026-12-26 BF-262 账实订正注记（加法，上行原文不回写）】** 上行「RollbackSOP.md §4 决策记录」的**章节号引用与现行文档不符**——`ci-cd.yml:273` 实际引用的是 **§5**（「回滚演练延后, 见 docs/RollbackSOP.md §5」），且该文件当时尚未入库（见上方「二、实施清单」第 5 行后的 BF-262 账实订正注记）。BF-262 阶段 6 补齐的 `docs/RollbackSOP.md` 按 ci-cd.yml 现值将「演练延后 + deploy-staging 有意未注册」的决策记录落于 **§5**；上行 §4 引用属历史笔误，不回溯改写，以本注记与新建文档为权威。
 
 ---
 
@@ -2945,6 +2951,8 @@ xlsx 二进制响应触发 `_is_list_view() == False` → **整个筛选参数�
 **真正的可选改进**（不在本条范围）：若将来这些端点也接入筛选，应先改运行时（覆写 `get_export_queryset()` 跑 `filter_queryset`），再让文档追上；**禁止**反向操作（只给文档加参数）。新增护栏 `test_bare_asset_exports_not_overstated` 负责在"文档超前于运行时"时报警。
 
 > **【2026-12-25 收口注记（BF-049 翻牌依据）】** 上述「可选改进」定性为**非缺陷**——只声明 `limit`/`offset` 与运行时一致，属如实文档。已另立 **BF-255**【待产品拍板·非缺陷】登记「导出=当前筛选结果」的规格-实现口径分歧（`Project_Requirements/01-业务需求/09-数据导入导出规范.md` §2.1 要求筛选导出 vs 实现为全量+行级权限），本条关闭**不依赖其落地**。**重开条件＝任一裸导出端点接入 `filter_queryset`**（届时文档侧与运行时侧护栏须同批翻转）。护栏已于本批升级为**基线动态枚举**（扣员工/operation-logs/audit-logs 三类豁免，12 条裸导出全量纳入，fail-closed）+ 运行时侧对称断言（OS-7 双向）。
+
+> **【2026-12-26 重开条件触发注记（BF-262 方案 B 落地，加法口径，上行原文不回写）】** 上述重开条件**已触发**：BF-255 经产品拍板采方案 B（2026-12-26），**BF-262** 批次使 12 个裸导出端点全部接入 `filter_queryset`（共享 `FilteredExportMixin`：`get_export_queryset = filter_queryset(_export_base_queryset())`）。本条**重开**并按注记承诺同批翻转双侧护栏——文档侧 `test_filtered_exports_declare_exactly_their_own_filters`（期望集从各 ViewSet 自身声明派生 ∪ {limit, offset}）+ 运行时侧 `test_filtered_exports_consume_filters_via_shared_chain`（共享链恒等 + opt-in 名单 + Damaged pending 最内层结构断言），旧「恰等 {limit, offset}」与 `NON_FILTER_OVERRIDING_EXPORT_VIEWS` 白名单随批退役。基线重导漂移收敛为 12 条预期 export 参数集扩展、0 条非预期（`baseline==fresh: True`）。详见 **BF-262**。
 
 ### 七、遗留
 
@@ -11477,6 +11485,8 @@ Commit 3（首跑红修复，head 8aa51b0）push 复验：
 
 *登记人：GLM (opencode) ｜ 状态：【收口中】（2026-11-12 仓内代码/护栏/文档落地完成 + 门禁全绿；部署六步 + [推测] 3 项事实化 + 回滚演练待生产环境）*
 
+> **【2026-12-27 BF-262 维持注记（加法，上行原文不回写）】** 本条**维持【收口中】**——BF-262 阶段 5 已把 `METRICS_TOKEN` 非空 fail-closed 断言补到 **settings 层**（`config/settings/production.py`，层间缺口收口；`TestMetricsTokenFailClosed` 正向+双负向锚在案），但**部署六步实机留痕仍未执行**（生产 host 可用后按 08-部署与环境配置.md §4.3 执行，BF-262 证据清单模板 P1-6 段已成文）。翻牌条件不变：六步实机留痕回填后才置【已关闭】。`core/metrics.py` 空值放行与 `base.py` `default=""` 为 P3-10 已登记设计，**不在收紧范围**（规则③ + test_metrics_auth.py 锁死）。
+
 ## BF-191【已关闭】批次 4 前端 DRY 重构——M-14/M-13/M-16/M-08/M-11/M-15 六项收敛 + 棘轮上调｜来源：`docs/Review/merge-audit-112.md` 批次 4（方案 v5.2 经人工定稿，2026-11-12 批准执行）
 
 - **编号说明**：登记前核账本最大号 **BF-190**（【收口中】，批次 3 前置已核），顺延取 **BF-191**，无撞号。
@@ -13060,7 +13070,7 @@ BF-243（残余闭环本条，快照泄漏同根收口的口径裁定）、BF-23
 
 ---
 
-## BF-255【待决策】导出端点「当前筛选结果」口径——需求规格与实现分歧登记（BF-049 收口派生，零代码变更）
+## BF-255【已关闭·已修复】导出端点「当前筛选结果」口径——需求规格与实现分歧登记（BF-049 收口派生；2026-12-26 产品拍板方案 B，落地批次 BF-262）
 
 > **登记口径**：本条为**需求裁决登记**，**非缺陷**、非 Bug 修复批次——零代码变更、零迁移、零跨端契约变更、零 schema 漂移；标题状态取账本一致性护栏规范词表（2026-11-19 校准批）之【待决策】，「待产品拍板」语义即此。编号登记前重扫：活账本最新 BF-254（【已关闭】），BF-255 空闲无撞号。G-11 纪律：本条目主题词与待定措辞不同行共存，不触发滞留指针拦截。
 
@@ -13084,11 +13094,13 @@ BF-243（残余闭环本条，快照泄漏同根收口的口径裁定）、BF-23
 
 正式废弃/修订规格 09 §2.1 三行表述（加法注记已落，见该文档），本条翻牌【已关闭·口径维持】。
 
+> **【2026-12-26 拍板与落地注记（加法口径，上行原文不回写）】** 产品**拍板＝方案 B**（按规格 09 §2.1「当前筛选条件下的」实现筛选导出），落地批次 **BF-262**（共享 `FilteredExportMixin` + 12 端点接入 + 双侧护栏同批翻转 + 基线重导 + 前端 9 处透传）。规格 09 §2.1 :134 已追加拍板注记与端点名订正（`/asset-logs/export/` → `/api/v1/audit-logs/export/`）。本条翻牌【已关闭·方案 B 落地】；BF-049 重开条件同步触发（见其 :2947 后注记）。残余观察项（§2.3 异步口径 / 平铺 3 键缺口 / Asset 10 键超集边界）随 BF-262 §四登记，不阻断本条关闭。
+
 ### 四、关联
 
 BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸导出接入 filter_queryset）、BF-099（新增两条裸导出端点）、BF-047（`get_export_queryset` 覆写扩展点契约）、BF-236（导出权限局部收窄先例）、OS-1~OS-9（backend-business-rules.md §4.8）；B12（行级隔离）、P2-04（damaged 导出恒 pending）。
 
-*登记人：AtomCode ｜ 状态：【待决策】，2026-12-25*
+*登记人：AtomCode ｜ 状态：【已关闭·已修复】，2026-12-26（原【待决策】2026-12-25 登记；方案 B 落地详见 BF-262）*
 
 ---
 
@@ -13284,3 +13296,64 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 **残余**：audit_adapter `record_code`/`after_data` 库内 PII 口径待拍板（BF-182/M-22 角色剔除思路，涉及审计追溯关联键，本批仅日志面/description 掩码，不动库值）；5-x error_code 单分支与 400 语义重载为有意设计不修（BF-234/G-4）；**1-4 request.ts 字面分支经直读核验为 DRF 占位文案结构判别器（有意设计，加注释澄清不改逻辑，详见 §二第 4 步落地记录落点 7）**；7-3 本体 exc_info 剥离维持（仅加受控帧摘要，A5/OC-3 硬防线保留）；4-1 maintenance 先截后滤为结构防御改造（等价性既有锁定，非行为缺陷修复）。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-26*
+
+---
+
+## BF-262【已关闭】导出端点接入筛选收口（方案 B 落地）——12 裸导出端点 filter 化 + METRICS_TOKEN settings 层 fail-closed + 文档收口五项｜来源：BF-255（:13063）产品拍板方案 B（2026-12-26 用户拍板）
+
+> **登记口径**：本条为 **BF-255 §二「按规格实现筛选导出」的落地批**——运行时行为变更（12 个裸导出端点接入 `filter_queryset`）+ 配置 fail-closed 加固（production settings 层）+ 文档收口，零迁移。BF-049「重开条件」（:2947「任一裸导出端点接入 filter_queryset」）在此**正式触发**。编号登记前重扫：活账本最新 BF-261（:13243，【已关闭】），BF-262 空闲无撞号（BF-258~261 已被 2026-12-26 四连批占用）。G-11 纪律：本条目主题词与待定措辞不同行共存。
+
+### 一、拍板记录（2026-12-26 用户）
+
+1. **BF-255 口径 = 方案 B**：按规格 09 §2.1「当前筛选条件下的」实现筛选导出，12 个裸 Mixin 导出端点接入筛选；规格 :134 既有分歧注记追加「拍板=方案 B」。
+2. **METRICS_TOKEN 生产加固纳入本批**（阶段 5）：`config/settings/production.py` 增非空断言；**§5.4 适用性判定：不适用（沙盒不触发）**——docker-compose.prod.yml `${METRICS_TOKEN:?}` fail-closed + `check_deploy_invariants.py` 规则③（:93-116）已构成既有约束，settings 层补齐属**层间缺口收口、非新增/收紧红线阈值**；落地前真仓 0 违规（仅测试 fixture 需补键）；已部署行为零变化；沿 v3.8.0(G-9)/v3.8.11(G-12)「落地即 0 违规→不触发沙盒、属护栏覆盖面扩展」先例。**若评审改判为触发沙盒，仅需开启 CI 警告期配置，代码无需回退**（零成本可逆）。§5.2 审批凭据＝2026-12-26 用户拍板。
+3. **AssetViewSet 采案 (b)**：只覆写 `_export_base_queryset()` 走 10 键 SELECTOR 路径，共享 Mixin 统一叠加 `filter_queryset`——阶段 3 运行时护栏「覆写钩子确实 filter_queryset(...) 且不越层」**无需例外分支**。
+4. **版本缓判至阶段 5 落定**：倾向 v3.9.0（严格 minor：12 端点运行时行为变更 + 9 处前端透传 + 契约基线变更），备选 v3.8.12；账本 + AGENTS.md 头部 :2 + §10 首条三处同步。**既存事实**：AGENTS.md 头部仍 v3.8.11（最后更新 2026-12-25）而 BF-258~261 四批已入库——头部/§10 既存版本缺口非本批造成，落定时一并处理或明确登记。
+
+> **【2026-12-26 版本落定注记（加法，上行原文不回写）】** 版本**定案 v3.9.0**（严格 minor，采倾向项；备选 v3.8.12 弃用）。三处同步已落：本注记 + `AGENTS.md` 头部 :2（v3.8.11→v3.9.0）+ §10 首条新增 v3.9.0 条目。**既存版本缺口处置**：BF-258~261 四批入库时未同步 AGENTS.md 头部/§10（头部停 v3.8.11）——该缺口非本批造成，**不回溯补登**（历史条目不回溯改写纪律），由本批 v3.9.0 条目在 §10 首条以「BF-262 落地批」身份承接版本连续性；四批各自的活账本条目（:13149/:13178/:13209/:13243）为权威登记载体，AGENTS.md 版本戳滞后属既存文档债，另案登记不阻断本批。
+
+### 二、范围与实施序列（阶段 0-6）
+
+- **阶段 0（本提交）**：立项登记 + 09 规格 :134 追加拍板注记 + §2.3 残余观察项登记。
+- **阶段 1a（底稿，不提交业务代码）**：12 端点「前端实际查询键 × 后端 filter_backends/自定义消费键 × 归一化入口」对照表（见 §三），作阶段 4 唯一真值源。
+- **阶段 1b（每端点独立提交）**：新增 `core/excel_export/filtered_mixin.py` 共享 `FilteredExportMixin(ExportExcelMixin)`——`get_export_queryset() = self.filter_queryset(self._export_base_queryset())`；`_export_base_queryset()` 默认 `self.get_queryset()`；`schema = ForceFilterDiscoverySchema()` + `force_filter_discovery_actions = frozenset({"export_excel"})`（方法名非 url_path，OS-2）。AssetViewSet 经 `PurchasePriceExportColumnMixin`（field_visibility.py:121）基类切换接线（docstring :129-132 同步；core/excel_export/ 对 field_visibility 零引用、无循环导入已核实）；DamagedAssetViewSet 统一 opt-in（删旧覆写，改 `_export_base_queryset() = apply_pending_approval_filter(self.get_queryset())`，pending 最内层绝不放宽；test_p2_04_export_endpoints.py:125-127 假 request 仅含 `.user`，改用 APIRequestFactory 真实 request、不补属性 stub）；其余 10 端点单行混入。**禁改 ExportExcelMixin 默认实现**（test_export_excel.py:82-94）。BR-6：asset_view.py 已近 500 逻辑行红线（field_visibility.py:142-143 自警），每端点提交前跑 check_file_length_guard.py + BR-4。
+- **阶段 2（先于护栏翻转）**：DB 级测试——行集等价（导出==当前筛选后可见集、RBAC 不放宽、越权不放大）；无参等价（普通端点==全量、Damaged==pending∧无搜索）；Damaged 结构断言（pending 最内层）；分类不存在→空集非全表。
+- **阶段 3**：`test_employee_openapi_contract.py` 双向护栏整体重写（文档侧逐端点「自身 filter_backends 可产出参数 ∪ {limit, offset}」；运行时侧断言钩子 filter_queryset 不越层；`NON_FILTER_OVERRIDING_EXPORT_VIEWS`（:57）清空、AST 禁筛选逻辑退役）+ 四方键集等值护栏（export 侧锚定 SUMMARY_FILTER_PATHS 10 键）+ 基线重导 + `generate_api_field_reference.py --check` + BF-049 互链。
+- **阶段 4**：前端 9 处透传（8 details 组件 + `useAssetLifecycleActions.ts:103`；DamagedAssetDetails 额外透传 search + `approval_status: 'pending'`；AssetContentDetails 经 toGroupedFilters 单源映射 `asset_contract→contract_code`）；勿动 AuditLogDetails.vue:266 / useOperationLogExcelExport.ts:43 / useUserExcelExport.ts:44；前端脏子模块（playwright / verify-table-theme.mjs / e2e/）全程不暂存不提交。
+- **阶段 5**：METRICS_TOKEN 加固（§5.4 判定照 §一-2 原文）+ REQUIRED_ENV 增键 + reload 负向锚 + 版本落定三处同步。**禁区**：不动 core/metrics.py:75-90 与 base.py:32（规则③ + test_metrics_auth.py:18-20 锁死的已登记设计）。
+- **阶段 6**：文档收口五项——MA-28 加法销项（GHCR 迁移 2026-10-13 致 DockerHub PAT 前提作废，ci-cd.yml:30-34 为证）；新建 docs/RollbackSOP.md（:321/:348 账实订正）；BF-004 echarts 口径订正；生产窗口证据清单模板（P7-1~P7-4 + P1-6）；翻牌 BF-255→【已关闭·方案 B 落地】、BF-190 维持【收口中】。
+
+### 三、参数契约对照表（阶段 1a 底稿，阶段 4 唯一真值源）
+
+**Asset 导出精确口径（案 (b) 定案）**：`_export_base_queryset()` 经 **AssetGroupQuerySerializer 归一化**（asset_grouped_serializers.py:89，汇总端点校验器、无必填组键——group_key 必填仅在 Children 版 :136）；**就地构造新字典**（`_apply_exact_filters` 会 pop 入参，asset_grouped_selector.py:158 警示；查询串字面量不得直传，:161-163 归一化唯一入口约束）；`_apply_summary_filters`（复用 `_exact_filter_args`/`_fuzzy_filter_args`，**禁另写字段映射表**——FIELD_NAME_MAPPING 是全项目唯一模糊映射，DR-1，:63-67 自警）叠加于 `self.get_queryset()` 之上（照 :209-210 先例；RBAC 经 `AssetSelector.apply_user_scope`（asset_selector.py:149）唯一入口不旁路）。键集 = **SUMMARY_FILTER_PATHS 全集 10 键**（:79-83：4 精确含 contract_code + asset_type_category + 5 模糊）——不得按 9 键 PASS_THROUGH 子集对齐（分组模式 lastGroupedFilters 可携带 contract_code；R-1 只约束组内明细端点，导出为全列表口径应含该键）。asset_type_category 不存在→**空集非全表**（继承 :490-507 语义）。DjangoFilterBackend 对 3 同名键 + OrderingFilter 二次叠加幂等/同字段路径，无语义冲突。
+
+| # | ViewSet（导出端点） | 后端可消费键 | 备注 |
+|:--|:--|:--|:--|
+| 1 | AssetViewSet（/assets/assets/export/） | SUMMARY_FILTER_PATHS 10 键（Selector 路径）+ DjangoFilterBackend 3 键 + OrderingFilter 4 键 | 无 SearchFilter（asset_view.py:88）；案 (b) |
+| 2 | DamagedAssetViewSet（/assets/damaged-assets/export/） | approval_status（damaged_asset_view.py:77-80）+ 自身 filterset | pending 最内层；统一 opt-in |
+| 3-12 | Contract / Out / Recycle / Waste / Repair / HardDiskSN / Unregistered / Broken / Lost / Found | 各自 filter_backends 可产出参数 ∪ {limit, offset} | `_lifecycle_base.py:90` 自定义搜索；单行混入 |
+
+**豁免三类（不动）**：employee（BF-049 主体已支持）、operation-logs、audit-logs（自实现 APIView 已支持筛选）。
+
+### 四、残余观察项（登记不修复）
+
+1. **规格 09 §2.3 分歧**：「≤5000 条异步生成 + 前端轮询下载链接」vs 实现「EXPORT_MAX_ROWS=10000 同步流式」——方案 B 未触及，如需修规格或改异步另案立项。
+2. **平铺列表 3 键缺口**：asset_view.py:89 `filterset_fields` 仅覆盖 3 键（asset_current_status / asset_type_recordcode / asset_storage_recordcode），其余 6 键（asset_type_category / asset_code / asset_name / asset_brand / asset_specification / asset_contract_name）由 AssetGroupedSelector 自定义解析。**不变量边界说明**：本批 export 侧按 SUMMARY_FILTER_PATHS 10 键落地，故 export 可消费键集为 list 平铺模式（3 键）的**超集**——「导出行集合 == 当前筛选后可见集合」在**分组模式**下严格成立，在**平铺模式**下导出行集为筛选结果超集（多消费 6 个分组专属键），此为有意口径（规格 §2.1 未区分模式），缺口本身登记不修复。
+3. **前端 `asset_contract→contract_code` 映射仅分组模式存在**（assetGroupedFilters.ts:69-72）：平铺模式 SearchBar 无该 UI 键，透传时无此键，两侧口径自洽。
+
+### 五、编号说明与关联
+
+**编号说明**：登记前重扫——活账本最新 BF-261（:13243，【已关闭】），BF-258~261 已被 2026-12-26 四连批占用（BF-258 合同批量导入 :13149 / BF-259 非信封端点 :13178 / BF-260 分层性能 :13209 / BF-261 仪表盘与 PII :13243），**BF-262 空闲**，经用户 2026-12-26 拍板采用。
+
+**关联**：BF-255（本条为其 §二方案 B 的落地批）、BF-049（重开条件 :2947 正式触发，双侧护栏同批翻转）、BF-047（`get_export_queryset` 覆写扩展点）、BF-099（harddisk-sn / unregistered-assets 两条裸导出来源）、BF-236（导出权限局部收窄先例）、BF-237（PurchasePriceExportColumnMixin 列过滤，本批基类切换须守其列口径）、BF-254（采购单价读侧剔除，导出列不动）、P2-04（damaged 导出恒 pending）、MA-28 / BF-002~005 / BF-190（阶段 5/6 文档面）；B12（行级隔离）、OS-1/OS-2/OS-5/OS-7/OS-9（schema 红线）、DR-1（单源）、BR-4/BR-6（长度护栏）、§5.4（沙盒判定不适用）、CT-4（先红后绿）、CT-7（CI 权威）。
+
+**明确不做**：生产实机八项验证（P7-1~P7-5 + P1-6 部署留痕，仅产出证据清单模板）、§2.3 异步口径修复、平铺列表 3 键缺口修复、前端脏文件暂存/提交。
+
+### 六、收口记录（2026-12-27，阶段 0-6 全部落地）
+
+- **阶段 0-4（代码面）**：共享 `FilteredExportMixin`（`core/excel_export/filtered_mixin.py`）+ 12 端点接入（Asset 案 (b) 10 键 Selector 路径 / Damaged 统一 opt-in pending 最内层 / 其余 10 端点单行混入 + `_lifecycle_base` 基类覆盖 Broken/Lost/Found）+ DB 级测试 22 用例 + 双向护栏整体重写 + 四方键集等值护栏 + 基线重导（12 条预期 export 参数集扩展、0 条非预期，`baseline==fresh: True`）+ 前端 9 处透传（`getCurrentFilterParams` 单源 + Damaged search/approval_status + AssetContent 分组 lastGroupedFilters）。
+- **阶段 5（配置加固）**：`config/settings/production.py` METRICS_TOKEN 非空 fail-closed + `TestMetricsTokenFailClosed` 正向+双负向锚 + 版本定案 **v3.9.0** 三处同步（账本注记 + AGENTS.md 头部 :2 + §10 首条）。禁区未动（core/metrics.py / base.py，规则③ + test_metrics_auth.py 锁死）。
+- **阶段 6（文档收口五项）**：① MA-28 加法销项（20261217 清单 8-2 追记 GHCR 迁移作废）；② 新建 `docs/RollbackSOP.md`（:321/:348 账实订正注记在案）；③ BF-004 echarts 口径加法订正（:268 历史 604KB vs 现行 vite.config.ts:207-211 注释停用）；④ 生产窗口证据清单模板（`docs/BugFixed/生产窗口证据清单模板-BF262.md`，P7×5 + P1-6 + MA-28 余项）；⑤ 翻牌 BF-255→【已关闭·已修复】、BF-190 维持【收口中】（settings 层已加固但部署六步实机留痕待执行）。
+- **门禁组**：导出域 49 passed + 阶段2 22 passed + 护栏 10 passed + 分组 36 passed + 生产设置 24 passed + metrics 鉴权 5 passed + 前端 61+48+57 passed / ruff check+format+C90 / mypy --strict / check_deploy_invariants BR-D1 PASS / check_ledger_consistency PASS / check_stale_pending PASS / spectacular 零漂移 / format:check+type-check+lint:ci 全绿。历史条目不回溯改写。零迁移、跨端契约不动、§1.3 无触发。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-27（2026-12-26 立项；方案 B 落地详见 §一~§六）*
