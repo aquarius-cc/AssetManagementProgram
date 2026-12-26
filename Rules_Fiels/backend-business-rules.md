@@ -44,6 +44,8 @@
 | `/metrics/` | Prometheus 文本协议 | Prometheus 抓取 | 文本协议物理上无法套信封 |
 | `/api/v1/frontend-logs/` | 204/信封混合 | 前端 sendBeacon | MA-15 上报端点，失败静默 204 |
 | `/_csp-violation-report/` | 204 | 浏览器 CSP 上报 | 浏览器原生上报不带信封 |
+| `/api/v1/assets/*/export/` 等 15 个导出端点 | xlsx 流（FileResponse） | 前端下载 | 二进制流物理上无法套 JSON 信封；operationId 名单单源 `core/envelope_schema.py NON_ENVELOPE_OPERATIONS`（BF-259 补登，2026-12-26） |
+| `/api/v1/assets/assets/{recordcode}/qr-code-image/` | image/png | 资产二维码打印/扫码 | 二进制图片；`NON_ENVELOPE_OPERATIONS` 含 `v1_assets_assets_qr_code_image_retrieve`（BF-259 补登，2026-12-26） |
 
 ## 三、资产状态机（业务流转路径）
 

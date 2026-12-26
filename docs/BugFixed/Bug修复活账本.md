@@ -12855,7 +12855,7 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 
 ---
 
-## BF-251【进行中】未登记资产 estimated_value 纳入 BF-237 口径①（发现 3）+ 前端门控与 §4.5 对齐方案 A（发现 6）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 10 条（:241，第 1 类发现 3/6）
+## BF-251【已关闭】未登记资产 estimated_value 纳入 BF-237 口径①（发现 3）+ 前端门控与 §4.5 对齐方案 A（发现 6）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 10 条（:241，第 1 类发现 3/6）
 
 > **登记口径**：本条为「七项 + 表单分层口径内语义边界」（拍板记录 §二 七决策项 + §三 内嵌语义边界段），标题/正文计数以此为准。标题状态【进行中】为登记时点快照，收尾提交后按先例翻牌【已关闭】。
 
@@ -12893,6 +12893,14 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 **关联**：BF-237（口径①谓词/剔除机制/§五 schema 机制先例）、BF-238（读侧快照递归剔除先例）、BF-243（快照泄漏同根）、BF-249（schema 三源同步教训）、审查报告发现 3/6（:20-22/:32-34，:241 排期项）；DR-1（谓词/常量单源）、CT-4（先红后绿）、CT-7（CI 权威）。
 
 *登记人：AtomCode ｜ 状态：【进行中】，2026-12-23*
+
+### 五、关闭注记（2026-12-26 核验翻牌）
+
+- **代码落地实证（git 直证）**：后端 `3f17913`（2026-12-24，剔除面单源扩展 + DetailSerializer 门控 + batch_create context 注入 + schema 仅 Detail 组件收缩）、前端 `0798653`（2026-12-24，estimated_value 键集扩展 + 未登记资产门控方案 A + 表单三层口径）、父仓 `81d0600`（2026-12-24，账本登记 + 规则 v1.38 + 需求矩阵消歧 + 审查报告回填 + 双子模块 gitlink）。
+- **验证记录**：§三「实施中」所列后端五项与前端六项均随上述三提交入库；schema 仅 `UnregisteredAssetDetail` 组件收缩、`generate_api_field_reference.py --check` 随父仓批同跑（BF-249 三源同步口径）。
+- **翻牌口径**：标题与本条正文末状态同批翻【已关闭】；登记行历史原句按追加口径保留不回写（BF-250「残余闭环」先例）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-26*
 
 ---
 
@@ -13135,3 +13143,127 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 **残余**：零迁移、零状态机路径改动、零对外响应结构变更、零 schema 漂移、跨端契约不动；G-4 免注册（MISSING_ASSET_RECORDCODE 经 error_code 双出口透传，无需登记）；非 B12 五处守卫维持不动。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-25*
+
+---
+
+## BF-258【已关闭】合同批量导入三字段补齐 + contract_warranty_period 全链路移除 + AssetQueryParams 声明订正（发现 3-1/3-2/5-8 代码已修补·补做登记）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 3 类发现 3-1（:86）/3-2（:90）+ 第 5 类 5-7~5-9 汇总（:156）之 5-8
+
+> **登记口径**：三项代码均已于先前批次入库，本条为**补做登记**（修复时点未及登记账本），登记时点 2026-12-26 经现仓直读 + git 直证核验。
+
+### 一、问题与现状（代码已修，账本原缺登记）
+
+- **发现 3-1（P2）**：合同批量导入静默丢弃前端已填字段。后端 `batch_serializers.py` 已声明 `settlemented_price`/`initial_check_date`/`final_check_date` 三字段；`contract_warranty_period` 因模型无字段按报告建议从前端移除（后端加字段触发 §1.3 [HALT]，故走前端移除路径）。
+- **发现 3-2（P3）**：单条合同表单同样提交后端不存在的 `contract_warranty_period`——已随合同域全链路移除。
+- **发现 5-8（P3）**：`AssetQueryParams` 声明失真——`vue-assetmanagement/src/types/asset.ts` 已列全 8 态与 `keyword`/`ordering`（BF-172 已修，无 20261221 独立 BF 登记，本条并案补登）。
+
+### 二、落地证据（git 直证 + 现仓直读）
+
+- **后端**：`a8847c9`（2026-12-23，fix(assetmanagement)：审查发现 3-1——合同批量创建补 settlemented_price/initial_check_date/final_check_date 三字段）。
+- **前端**：`90124f6`（2026-12-23，fix(contract)：审查发现 3-2——合同域全链路移除废弃字段 contract_warranty_period + 空白日期归一 null）。
+- **父仓 gitlink 跟进**：`0b0478b`（chore：批次 2 审查收口——gitlink 跟进 3-1/3-2 两子模块提交）。
+- **防回归断言（现仓直读）**：`vue-assetmanagement/src/components/componentsdetails/detils/contractBatchImport.config.spec.ts:231`、`ContractForm.spec.ts:193-219` 有字段移除防回归断言；`contractBatchImport.config.ts:123-148` 与 `ContractForm.vue` 生产代码已无 `contract_warranty_period`。
+
+### 三、编号说明与关联
+
+**编号说明**：登记前重扫——活账本最新为 BF-257（:13131，已关闭），BF-258 空闲；本条起 BF-258~BF-261 四条连续登记。
+
+**关联**：BF-055（合同字段补齐先例）、BF-172（AssetQueryParams 声明订正先例）、BF-235（付款上限校验，后端 8181f9f 与本条 3-1 编号相邻但不同根）、审查报告发现 3-1/3-2/5-8；§1.3（contract_warranty_period 后端加字段红线，故走前端移除）。
+
+**残余**：零新增代码（纯补登）；contract_warranty_period 移除为前端口径，后端模型从未有过该字段。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-26*
+
+---
+
+## BF-259【已关闭】非信封端点登记缺口——B1 豁免表补登 + qr-code-image 纳入 NON_ENVELOPE_OPERATIONS（发现 1-2 声明面）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 5 类发现 1-2（:150）
+
+> **登记口径**：声明面缺口（非运行时缺陷），零越权实证；计划第 1 步收口后翻牌【已关闭】。
+
+### 一、问题与定性（P3·声明面）
+
+非信封端点登记存在两处缺口：① `Rules_Fiels/backend-business-rules.md:36-46` B1 信封豁免表仅登记 5 个根级端点，**15 个 xlsx 导出端点与 `/api/v1/assets/assets/{recordcode}/qr-code-image/`（image/png）未列入**；② `core/envelope_schema.py:32-50` `NON_ENVELOPE_OPERATIONS` 有 15 个导出 operationId 但**缺 `v1_assets_assets_qr_code_image_retrieve`**；`core/tests/test_openapi_envelope_contract.py:168` 断言名单长度 15。qr-code-image 响应媒体为 image/png，信封谓词对 application/json 生效、该端点不走 JSON 信封，属名单遗漏而非形态漂移。
+
+### 二、修复内容（计划第 1 步，已落地，2026-12-26）
+
+① B1 豁免表补两行（15 个导出端点 xlsx 流 + qr-code-image image/png）——`Rules_Fiels/backend-business-rules.md` B1 表 :46 后追加两行；② `NON_ENVELOPE_OPERATIONS` 增加 `v1_assets_assets_qr_code_image_retrieve`（15→16）——`core/envelope_schema.py` 名单按 operationId 字母序插入；③ `test_openapi_envelope_contract.py:168` 断言 15→16；④ operationId 真值经 `api-schema-baseline.json` 直证存在（`v1_assets_assets_qr_code_image_retrieve`，asset_view.py:516 `url_path="qr-code-image"` + :515 `image/png` 响应）。
+
+### 三、验证记录（CT-4 + 门禁，2026-12-26 本地实跑，权威以 CI 为准 CT-7）
+
+- **名单与断言**：`test_openapi_envelope_contract.py` 全组通过（名单 16、NO_BODY 20、operations 266、名单互斥、幽灵反向锁全绿）。
+- **schema 零漂移**：`spectacular --validate` 重导与 `api-schema-baseline.json` 逐字节一致（`baseline == fresh` 为 True，266 operations）——本批仅改名单与文档，schema 生成态零变化。
+- **波及面回归**：pii 单测 13 + 接入点回归 + 既有节流/键隔离 + 审计写失败/快照脱敏合计 50 passed；`authusermanagement` 全模块 121 passed。
+- **静态门禁**：ruff check/format 全绿、mypy --strict 4 文件零错、C90（≤10）全绿、BR-4/BR-6 长度护栏 PASS、`check_duplicate_invariants.py`（含 G-11/G-12）PASS 退出码 0。
+
+### 四、编号说明与关联
+
+**编号说明**：登记前重扫——BF-258 已占用（:补登条），BF-259 空闲。
+
+**关联**：BF-253（D-17 notifications 移出 NO_BODY 名单先例，同构补齐 schema 失真）、OP-09（NON_ENVELOPE 机械分类先例）、MA-22（B1 豁免登记用户批准先例）、审查报告发现 1-2；CT-4（先红后绿）、CT-7（CI 权威）。
+
+**残余**：零运行时行为变更（仅声明面与名单）；qr-code-image 响应形态为对外契约不得单方变更。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-26*
+
+---
+
+## BF-260【进行中】分层与查询性能收口——回收二级预加载 + Service 绕过 Selector 收敛 + View 手写 QuerySet 下沉 + 部门员工上限兜底（第 6 类发现 1/3/5/7）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 6 类发现 1（:164）/3（:168）/5（:172）/7（:176）
+
+> **登记口径**：四项分层/性能发现合批，零行为变更收敛为主；6-7 分页跨端改造另批登记 §1.3 残余。计划第 2 步收口后翻牌【已关闭】。
+
+### 一、问题与定性（P3·分层与性能）
+
+- **发现 6-5（P3）**：回收详情二级外键预加载缺失——`models/recycle_asset.py:18-28` `with_asset_details()` 缺 `operator_employee__employee_department`，而 `serializers/recycle_asset_serializers.py:155-156` 正访问该链（N+1）。
+- **发现 6-3（P3·DRY风险）**：Service 直写过滤链绕过 Selector——`repair_asset_service.py:62-64` 与 `selectors/repair_asset_selector.py:43-49` 重复；`permission_service.py:60,68-87`；`out_asset_service.py:352`。
+- **发现 6-1（P3）**：View 层手写 QuerySet 过滤/聚合——`department_view.py:160,166`、`waste_asset_view.py:163-178`、`employee_query_actions.py:95,247`。
+- **发现 6-7（P3）**：部门员工 action 全量返回无分页/上限——`department_view.py:145-170`。
+
+### 二、修复内容（计划第 2 步，完成后逐项回填）
+
+① 6-5：`with_asset_details()` 补 `operator_employee__employee_department` + `assertNumQueries` 回归；② 6-3 三处**零行为变更收敛**——`repair_asset_service.py:62-64` 直调 `RepairAssetSelector.has_in_progress_repair(asset)`（经 SoftDeleteManager 核验两者语义等价，IntegrityError `:241-249` 兜底保留为有意边界）；`permission_service.py` 增 Selector 单一查询方法后改调（落点以 `check_file_length_guard.py --print` 余量实测二选一）；`out_asset_service.py:352` 直调既有 `RecycleAssetSelector.exists_by_outasset(outasset.recordcode)`；通用核对「manager 隐式过滤 vs 显式条件 vs 模型约束条件」三面一致；③ 6-1：`waste_asset_view.py` 统计聚合下沉 `WasteAssetSelector`、`department_view.py` 状态过滤下沉 `EmployeeSelector.get_employees_by_department_instance(status=...)`；④ 6-7：`MAX_DEPARTMENT_EMPLOYEES` 上限 + 明确 400。G-12/B15 签名纪律：新增方法带 user 形参一律 kw-only 必填、无默认值、禁 `if user` 包裹。
+
+### 三、编号说明与关联
+
+**编号说明**：登记前重扫——BF-259 已占用，BF-260 空闲。
+
+**关联**：BF-257（B-47 user 上下文失败关闭，G-12/B15 签名纪律来源）、BF-253（schema 声明补齐先例）、M-03（Selector 单源先例）、审查报告发现 6-1/3/5/7；G-12（user 形参签名护栏）、B15（签名纪律条款）、§1.3（6-7 分页响应结构红线）。
+
+**残余**：6-7 分页跨端改造登记 §1.3 待批（响应结构变更 + 前端 `DepartmentEmployeeList.vue:333-346` 根部门聚合重构 + 移出 `ENVELOPE_NO_BODY_OPERATIONS:74` 补 schema）；软删 in_progress 占用唯一槽位为有意边界（IntegrityError 兜底）。
+
+*登记人：AtomCode ｜ 状态：【进行中】，2026-12-26*
+
+---
+
+## BF-261【进行中】仪表盘 schema 零参数 + searchAvailableAssets 类型 + 日志 PII 掩码 + 六项 P3 防御 + 受控栈帧摘要（5-7/5-9/7-5 + 未登记残留）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 5 类 5-7~5-9（:156）+ 第 7 类发现 5（:192）/3（:188）+ 各未登记 P3 残留
+
+> **登记口径**：本条范围以实施清单反向生成，共 **10 个实施落点**（见 §二），与计划第 1/3/4 步逐项对齐；7-3 双身份（本体 A5/OC-3 有意设计不修，本条仅收口排障能力缺口）。计划第 4 步收尾后翻牌【已关闭】。
+
+### 一、问题与定性（P3·声明面/防御面/可观测性）
+
+10 个实施落点（范围唯一真值）：
+1. **5-7**：仪表盘 `expiring_assets`/`trend` schema 零参数（`api-schema-baseline.json:12017,12241`）——补 `@extend_schema(parameters=...)`。
+2. **5-9**：`searchAvailableAssets` 参数类型窄于运行时（`api/asset.ts:208-215` 仅 page/page_size，运行时 `_asset_search_mixin.py:90-99` 消费 6 过滤键）——类型扩至 6 键。
+3. **7-5**：日志 `username@ip`/手机号明文（`throttles.py:118,148`、`mixins.py:51,57,63`、`audit_adapter.py:26,45` description）——`core/pii.py` 单源掩码（`backends.py:44-48` 支持手机号登录，升级条件成立）。
+4. **contract_service 非 dict 过滤**：`contract_service.py:553-554` `p["id"]` 在 payments 含非 dict 时 500（`payment_record.py:62` 已过滤）——单点过滤同口径。
+5. **2-3 pagination 死代码**：`core/pagination.py:47-48` 两行取参结果丢弃——删除。
+6. **4-1 maintenance 先截后滤**：`dashboard_selector.py:373-383` 维护提醒先截断后过滤——DB 层超集过滤 + Python 精确复筛后截断。
+7. **1-4 request.ts 字面值分支**：`request.ts:266` 按「参数验证失败」字面值分支（违反 B1）——去字面分支统一走 `formatFieldErrors`。
+8. **4-4 log_operation 快照**：`audit.py:301-320` 通用 `log_operation` 无前后值快照——补快照（守 BF-254 裁定）。
+9. **3 类 5-1 付款分母**：`ContractPaymentRecord.vue:207-210` 前端付款分母与后端结算三态口径不一致——`amount_paid + amount_unpaid` 反解分母（零契约变更）。
+10. **7-3 受控栈帧摘要**：`exception_handler.py:104` 异常堆栈不落日志（本体 A5/OC-3 有意设计**不修**）——配置化结构化栈帧摘要收口排障能力缺口。
+
+### 二、修复内容（计划第 1/3/4 步，完成后逐项回填）
+
+- **第 1 步**：落点 3（7-5 日志面掩码）；`record_code`/`after_data` 库内 PII 登记残余待拍板（BF-182/M-22 角色剔除思路，涉及审计追溯关联键，不动库值）。
+- **第 1 步落地记录（2026-12-26，已实施）**：新建 `core/pii.py` 日志标识脱敏单源（`mask_login_identifier`/`mask_email`，手机号复用 `utils.string_utils.mask_phone_number` 前3后4 口径，DR-4）；接入 `core/throttles.py:118,148`、`core/mixins.py:51,57,63`（经 `_log_user_identifier` 单源，`AuthUser.__str__` 明文收敛）、`apps/authusermanagement/audit_adapter.py:26,45,62` 的 description 字段；**缓存键 `_fail_key` 与 `record_code`/`after_data` 库值均不变**（业务语义与审计追溯关联键保持）。CT-4：`test_pii_masking.py`（13）+ `test_log_pii_masking.py`（接入点回归）先红后绿；`authusermanagement` 全模块 121 passed、审计写失败/快照脱敏零回归。**库内 PII 残余**：`record_code`/`after_data` 仍存原始 auth_username+email，口径待拍板（BF-182/M-22 角色剔除思路），本批仅日志面/description 掩码。
+- **第 3 步**：落点 1（5-7，参数集从 `_parse_trend_date_range`/`_parse_int_param` 单源派生 + `filters=False`）、落点 2（5-9，从 `build_search_available_schema()` 白名单派生 DR-1）；三源同步收尾（重导 baseline + annotations 同步 + `generate_api_field_reference.py --check` + spectacular 无漂移）。
+- **第 4 步**：落点 4~10；audit.py 快照守 BF-254 裁定（写侧明文、不动 `AUDIT_SENSITIVE_FIELD_MASKERS`、`TestPurchasePriceNotInMaskerRegistry` 常绿）；7-3 用 `traceback.extract_tb` 帧列表（仅相对路径/行号/函数名）+ `LOG_STACK_FRAMES`（default=False，AR-4）+ `_EXTRA_WHITELIST` 加 `stack_frames` 键，永不放开 `exc_info`。
+
+### 三、编号说明与关联
+
+**编号说明**：登记前重扫——BF-260 已占用，BF-261 空闲。
+
+**关联**：BF-249（schema 三源同步教训）、BF-254（BF-254 裁定：单价不入 OC-3 登记表，audit.py 快照须守）、BF-234/G-4（error_code 双出口，5-x 有意设计不修）、BF-182/M-22（角色剔除思路，库内 PII 残余处置方向）、审查报告 5-7/5-9/7-5/7-3 及各残留；DR-1（单源派生）、AR-4（配置开关）、CT-4（先红后绿）。
+
+**残余**：audit_adapter `record_code`/`after_data` 库内 PII 口径待拍板；5-x error_code 单分支与 400 语义重载为有意设计不修（BF-234/G-4）；7-3 本体 exc_info 剥离维持（仅加受控帧摘要）。
+
+*登记人：AtomCode ｜ 状态：【进行中】，2026-12-26*
