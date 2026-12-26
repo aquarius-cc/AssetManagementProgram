@@ -39,6 +39,10 @@
 > ② 同步给出拆分目标与回归测试锚，③ 拆分完成后**移除**本行（护栏会自动校验
 > 「台账含已达标条目」并报红，防止台账腐烂）。
 
+| 文件（后端相对路径） | 登记逻辑行 | 拆分目标与回归锚 |
+|:--|:--|:--|
+| apps/assetmanagement/services/asset_lifecycle_mixin.py | 509 | **BF-260 6-3/4-4 批净增 +16**（HEAD 493→509）：四处 `delete_*` 软删审计补 `before_data`/`after_data`/`related_record_*` 快照字段（BF-254 裁定写侧明文，功能必需不可删）+ 模块 docstring 压缩已尽力。口径直证（`line_metrics.py:94-112`）：模块级计数剔模块 docstring/空行/`#` 注释，函数内 docstring 与代码行均计入；行合并被 `ruff format` 展开证伪、helper 化因函数 docstring 计入反而恶化（+25 实证）。**拆分目标**：四处 `delete_*` 审计调用块（高度同构）抽至新模块 `asset_lifecycle_delete_service.py`（DR-1 单源，与 `_create_transition_record_and_audit` 先例同构），mixin 仅留委托调用——归 BF-260 后续批次。**回归锚**：`apps/assetmanagement/tests/test_asset_lifecycle_service.py`（四 delete 成功/NOT_FOUND/REPAIR_IN_PROGRESS/越权全链）+ `test_asset_lifecycle.py::test_repair_*`。**拆分完成后须移除本行**（护栏「台账含已达标条目」反向断言防腐烂）。 |
+
 ## 变更日志
 
 - **v1.2（2026-12-22）**：移除 `contract_service.py` 504 逻辑行豁免条目（BF-246 批收尾）。
