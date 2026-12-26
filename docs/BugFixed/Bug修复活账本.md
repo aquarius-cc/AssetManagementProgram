@@ -13206,7 +13206,7 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 
 ---
 
-## BF-260【进行中】分层与查询性能收口——回收二级预加载 + Service 绕过 Selector 收敛 + View 手写 QuerySet 下沉 + 部门员工上限兜底（第 6 类发现 1/3/5/7）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 6 类发现 1（:164）/3（:168）/5（:172）/7（:176）
+## BF-260【已关闭】分层与查询性能收口——回收二级预加载 + Service 绕过 Selector 收敛 + View 手写 QuerySet 下沉 + 部门员工上限兜底（第 6 类发现 1/3/5/7）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 6 类发现 1（:164）/3（:168）/5（:172）/7（:176）
 
 > **登记口径**：四项分层/性能发现合批，零行为变更收敛为主；6-7 分页跨端改造另批登记 §1.3 残余。计划第 2 步收口后翻牌【已关闭】。
 
@@ -13217,11 +13217,18 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 - **发现 6-1（P3）**：View 层手写 QuerySet 过滤/聚合——`department_view.py:160,166`、`waste_asset_view.py:163-178`、`employee_query_actions.py:95,247`。
 - **发现 6-7（P3）**：部门员工 action 全量返回无分页/上限——`department_view.py:145-170`。
 
-### 二、修复内容（计划第 2 步，完成后逐项回填）
+### 二、修复内容（计划第 2 步，已落地，2026-12-26）
 
-① 6-5：`with_asset_details()` 补 `operator_employee__employee_department` + `assertNumQueries` 回归；② 6-3 三处**零行为变更收敛**——`repair_asset_service.py:62-64` 直调 `RepairAssetSelector.has_in_progress_repair(asset)`（经 SoftDeleteManager 核验两者语义等价，IntegrityError `:241-249` 兜底保留为有意边界）；`permission_service.py` 增 Selector 单一查询方法后改调（落点以 `check_file_length_guard.py --print` 余量实测二选一）；`out_asset_service.py:352` 直调既有 `RecycleAssetSelector.exists_by_outasset(outasset.recordcode)`；通用核对「manager 隐式过滤 vs 显式条件 vs 模型约束条件」三面一致；③ 6-1：`waste_asset_view.py` 统计聚合下沉 `WasteAssetSelector`、`department_view.py` 状态过滤下沉 `EmployeeSelector.get_employees_by_department_instance(status=...)`；④ 6-7：`MAX_DEPARTMENT_EMPLOYEES` 上限 + 明确 400。G-12/B15 签名纪律：新增方法带 user 形参一律 kw-only 必填、无默认值、禁 `if user` 包裹。
+① 6-5：`with_asset_details()` 补 `operator_employee__employee_department` + 回归；② 6-3 三处**零行为变更收敛**——`repair_asset_service.py:62-64` 直调 `RepairAssetSelector.has_in_progress_repair(asset)`（经 SoftDeleteManager 核验两者语义等价，IntegrityError `:241-249` 兜底保留为有意边界）；`permission_service.py` 查询链下沉新建 `apps/usermanagement/permission_selector.py`（`selectors.py` 460/500 余量不足，`--print` 实测落点二选一之新建平级模块；编排语义逐字不变）；`out_asset_service.py:352` 直调既有 `RecycleAssetSelector.exists_by_outasset(getattr(outasset, "recordcode", None) or "")`（recordcode 可空收窄，`employee_fk_guard.py:52` 范式）；通用核对「manager 隐式过滤 vs 显式条件 vs 模型约束条件」三面一致；③ 6-1：`waste_asset_view.py` 统计聚合下沉 `WasteAssetSelector.get_statistics`（查询集仍经 `get_queryset()` 含 RBAC 行级隔离 + `with_asset_details()` 列裁剪口径不变）、`department_view.py` 状态过滤下沉 `EmployeeSelector.get_employees_by_department_instance(status=...)`（400 白名单校验仍在视图边界）；④ 6-7：`MAX_DEPARTMENT_EMPLOYEES = 500` 上限 + `DEPARTMENT_EMPLOYEES_EXCEEDED` 400。G-12/B15 签名纪律：新增方法带 user 形参一律 kw-only 必填、无默认值、禁 `if user` 包裹（本批新增方法均无 user 形参，不触）。
 
-### 三、编号说明与关联
+### 三、验证记录（CT-4 + 门禁，2026-12-26 本地实跑，权威以 CI 为准 CT-7）
+
+- **零行为变更收敛实证**：定向回归四组（recycle/lifecycle/out_asset_mutants/my_permissions）**82 passed**；ruff --fix 后复验改动文件组 **76 passed**；out_asset 删除守卫收窄改动后 **52 passed**。
+- **新回归测试**：6-5 selector 层 select_related 嵌套键集合断言（`test_with_asset_details_select_related_keys`，`operator_employee → {'employee_department': {}}` 嵌套形态直证）+ 端点级 Detail 响应语义断言；6-1 `WasteAssetSelector.get_statistics` 聚合 + 空集兜底；6-7 上限 400/未超限 200 + 状态过滤下沉 + 400 白名单（`test_department_employees_limit.py` 4 用例）+ 既有 RBAC 回归 **26 passed**。
+- **静态门禁**：ruff check/format 全绿、mypy --strict 9 文件零错（recordcode 收窄修复后）、C90（≤10）全绿、BR-4/BR-6 长度护栏 PASS（`selectors.py` 466<500、`permission_selector.py` 48 行）、`check_duplicate_invariants.py`（含 G-12）PASS 退出码 0。
+- **零迁移**：`makemigrations --check --dry-run` → No changes detected。
+
+### 四、编号说明与关联
 
 **编号说明**：登记前重扫——BF-259 已占用，BF-260 空闲。
 
@@ -13229,7 +13236,7 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 
 **残余**：6-7 分页跨端改造登记 §1.3 待批（响应结构变更 + 前端 `DepartmentEmployeeList.vue:333-346` 根部门聚合重构 + 移出 `ENVELOPE_NO_BODY_OPERATIONS:74` 补 schema）；软删 in_progress 占用唯一槽位为有意边界（IntegrityError 兜底）。
 
-*登记人：AtomCode ｜ 状态：【进行中】，2026-12-26*
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-26*
 
 ---
 
