@@ -18,7 +18,7 @@
         "before": "rgb(255, 255, 255)",
         "hover": "rgb(245, 247, 250)"
       },
-      "settleMs": 410
+      "settleMs": 363
     },
     {
       "itemId": "commonlist-damaged",
@@ -36,7 +36,7 @@
         "before": "rgb(255, 255, 255)",
         "hover": "rgb(245, 247, 250)"
       },
-      "settleMs": 403
+      "settleMs": 402
     },
     {
       "itemId": "direct-auditlog",
@@ -54,7 +54,7 @@
         "before": "rgb(255, 255, 255)",
         "hover": "rgb(245, 247, 250)"
       },
-      "settleMs": 497
+      "settleMs": 480
     },
     {
       "itemId": "fixed-role",
@@ -72,7 +72,7 @@
         "before": "rgb(255, 255, 255)",
         "hover": "rgb(245, 247, 250)"
       },
-      "settleMs": 515
+      "settleMs": 549
     },
     {
       "itemId": "fixed-authuser",
@@ -90,7 +90,7 @@
         "before": "rgb(255, 255, 255)",
         "hover": "rgb(245, 247, 250)"
       },
-      "settleMs": 495
+      "settleMs": 526
     },
     {
       "itemId": "dialog-dept-batch-add",
@@ -108,7 +108,7 @@
         "before": "rgb(255, 255, 255)",
         "hover": "rgb(245, 247, 250)"
       },
-      "settleMs": 470
+      "settleMs": 424
     },
     {
       "itemId": "expand-grouped",
@@ -121,7 +121,7 @@
       "hover": null,
       "fixedBefore": null,
       "fixedHover": null,
-      "expandBg": "rgb(29, 30, 31)",
+      "expandBg": "rgb(255, 255, 255)",
       "expected": {
         "before": "rgb(255, 255, 255)",
         "hover": "rgb(245, 247, 250)"
@@ -144,7 +144,7 @@
         "before": "rgb(29, 30, 31)",
         "hover": "rgb(43, 43, 44)"
       },
-      "settleMs": 435
+      "settleMs": 433
     },
     {
       "itemId": "commonlist-damaged",
@@ -162,7 +162,7 @@
         "before": "rgb(29, 30, 31)",
         "hover": "rgb(43, 43, 44)"
       },
-      "settleMs": 400
+      "settleMs": 518
     },
     {
       "itemId": "direct-auditlog",
@@ -180,7 +180,7 @@
         "before": "rgb(29, 30, 31)",
         "hover": "rgb(43, 43, 44)"
       },
-      "settleMs": 431
+      "settleMs": 437
     },
     {
       "itemId": "fixed-role",
@@ -198,7 +198,7 @@
         "before": "rgb(29, 30, 31)",
         "hover": "rgb(43, 43, 44)"
       },
-      "settleMs": 477
+      "settleMs": 555
     },
     {
       "itemId": "fixed-authuser",
@@ -216,7 +216,7 @@
         "before": "rgb(29, 30, 31)",
         "hover": "rgb(43, 43, 44)"
       },
-      "settleMs": 493
+      "settleMs": 500
     },
     {
       "itemId": "dialog-dept-batch-add",
@@ -234,7 +234,7 @@
         "before": "rgb(29, 30, 31)",
         "hover": "rgb(43, 43, 44)"
       },
-      "settleMs": 482
+      "settleMs": 489
     },
     {
       "itemId": "expand-grouped",
