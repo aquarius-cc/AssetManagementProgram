@@ -13400,7 +13400,7 @@ BF-253（2026-12-24，v1.39）只收口了 `GET /api/v1/notifications/` 列表�
 ### 五、残留边界（登记不扩批）
 
 - 其余 **17 条** `ENVELOPE_NO_BODY_OPERATIONS` 端点不动（auth 五案待 P1 显式收编；department 七条 / role 两条 / public-scan / repair batch_delete / my_permissions 待 P2 运行时批次逐个直证后显式 schema 化）。
-- 前端 `MarkReadResponse = null` 与 `src/api/notification.ts`「端点 data 为 null」注释漂移 → **BF-263【待处理】** 另案收敛（本批零前端改动）。
+- 前端 `MarkReadResponse = null` 与 `src/api/notification.ts`「端点 data 为 null」注释漂移 → **BF-263【待决策】** 另案收敛（本批零前端改动）。
 - BF-253 残留边界段原文载荷口径错误（顺序错配 + null 表述）已在本条 §一订正，原文与 complete-patterns D-17 原段均为历史记录不回写。
 
 ### 六、关联
@@ -13413,7 +13413,7 @@ BF-253（残留边界来源，D-17 收口批）、D-17（complete-patterns :1658
 
 ---
 
-## BF-263【待处理】前端 mark_read 响应类型漂移——MarkReadResponse = null 与后端运行时 {} 失真｜来源：BF-264 §一「下游实证」（BF-264 基线直证 + 源码直证派生）
+## BF-263【待决策】前端 mark_read 响应类型漂移——MarkReadResponse = null 与后端运行时 {} 失真｜来源：BF-264 §一「下游实证」（BF-264 基线直证 + 源码直证派生）
 
 > **登记口径**：前端类型/注释失真登记（非运行时缺陷、零越权实证）；BF-264 本批**不改前端**（范围外拍板），本条另案收敛。编号登记前重扫：BF-263 空闲（全仓 grep 零命中）。
 
@@ -13436,4 +13436,4 @@ BF-264 将 mark_read 端点基线声明订正为 data 空 object 后，前端两
 
 BF-264（本条来源批，后端声明面已收口）、BF-262（`UnreadCountResponse`/`MarkAllReadResponse` 同文件订正先例）、`vue-assetmanagement/src/api/request.ts` unwrapResponse（剥信封机制）；OS-5（文档==运行时双向红线的下游面）。
 
-*登记人：AtomCode ｜ 状态：【待处理】，2026-12-27（收敛待拍板）*
+*登记人：AtomCode ｜ 状态：【待决策】，2026-12-27（收敛待拍板）*
