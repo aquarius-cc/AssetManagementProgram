@@ -143,6 +143,11 @@ jobs:
       DB_PASSWORD: ci-dummy-not-real
       REDIS_URL: redis://localhost:6379/0
       REDIS_CACHE_URL: redis://localhost:6379/1
+      # [BF-262] production settings 现 fail-closed 要求 METRICS_TOKEN 非空（层间缺口收口，
+      # 与 compose 的 ${METRICS_TOKEN:?} 同约束）；本 job 用 production settings 生成与基线
+      # 同源的 schema，故须补 dummy 变量方可启动。token 值不影响 schema 内容（鉴权在请求期）。
+      # 值取 check_secret_tracking 占位符白名单内（change-me* 前缀放行），避免 staged 扫描误报。
+      METRICS_TOKEN: change-me-ci-schema-generation
     steps:
       - uses: actions/checkout@v4
         with:
