@@ -13006,7 +13006,7 @@ BF-251（编号撞号顺延先例 :12843）、BF-237（口径①谓词单源）�
 
 ### 五、残留边界
 
-其余三条 notifications 操作（`read-all` / `unread-count` / `read`）仍声明 "No response body"（运行时分别为 `{count}` / `null` / `{marked_count}` 信封），**留 P2 批次**——名单 20→17 需用户另行批准扩大范围；本批范围内零迁移、无跨端契约变更、前端零改动。范围外另案：后端 `out_asset_view.py` `OUTASSET_STATUS_MAP` 死常量（C-2 批登记）待独立处理。
+其余三条 notifications 操作（`read-all` / `unread-count` / `read`）仍声明 "No response body"（运行时分别为 `{count}` / `null` / `{marked_count}` 信封），**留 P2 批次**——名单 20→17 需用户另行批准扩大范围；本批范围内零迁移、无跨端契约变更、前端零改动。→ **已由 BF-264 收口（2026-12-27，名单 20→17 获批落地）**；且原文载荷顺序/null 表述以 BF-264 订正为准（直证：unread-count→`{count}` / read-all→`{marked_count}` / read→`{}` 非 null，原文顺序错配且 mark_read 误记 null；历史记录不回写）。范围外另案：后端 `out_asset_view.py` `OUTASSET_STATUS_MAP` 死常量（C-2 批登记）待独立处理。
 
 ### 六、关联
 
@@ -13357,3 +13357,83 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 - **门禁组**：导出域 49 passed + 阶段2 22 passed + 护栏 10 passed + 分组 36 passed + 生产设置 24 passed + metrics 鉴权 5 passed + 前端 61+48+57 passed / ruff check+format+C90 / mypy --strict / check_deploy_invariants BR-D1 PASS / check_ledger_consistency PASS / check_stale_pending PASS / spectacular 零漂移 / format:check+type-check+lint:ci 全绿。历史条目不回溯改写。零迁移、跨端契约不动、§1.3 无触发。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-27（2026-12-26 立项；方案 B 落地详见 §一~§六）*
+
+---
+
+## BF-264【已关闭】D-17 残留收口——三条 notifications 操作 schema 化 + 名单 20→17 + OS-8 台账数字订正｜来源：BF-253「五、残留边界」段（:13007 区，经用户 §5.2 拍板批准扩大范围）
+
+> **登记口径**：声明面收口批（零运行时行为变更、零迁移、零跨端契约变更、前端零改动）；§1.3 无触发，§5.4 不触发沙盒期（OS-8 名单数字为既有口径同步与历史漂移订正非红线收紧，沿 v3.8.7 D-17 先例）。**编号登记前重扫**：活账本最新 BF-262（:13302【已关闭】，导出端点接入筛选批已占用该号），BF-263~269 全仓 grep 零命中均空闲——本批经用户拍板取 **BF-264**（BF-263 预留给前端类型漂移立案，两号连号语义相邻）。
+
+### 一、问题与定性（P3·声明面，OS-5 文档落后于运行时）
+
+BF-253（2026-12-24，v1.39）只收口了 `GET /api/v1/notifications/` 列表端点（`v1_notifications_retrieve` 移出 no-body 名单 21→20），其「残留边界」段明载其余三条操作留 P2 批次：`v1_notifications_unread_count_retrieve`（GET `.../unread-count/`）、`v1_notifications_read_all_create`（POST `.../read-all/`）、`v1_notifications_read_create`（POST `.../{notification_id}/read/`）仍在 `core/envelope_schema.py` 的 `ENVELOPE_NO_BODY_OPERATIONS` 名单（20 条），被 `envelope_postprocessor` 整体跳过——基线声明 200 "No response body"（基线直证：三条 responses 键集恰 `{"200"}`、无 404 声明；read-all/unread-count 无 `parameters` 键；mark_read 恰 1 个 path 参数 `notification_id`），而运行时返回真实载荷：unread-count→`{"count": int}`（views.py）、read-all→`{"marked_count": int}`、read→`success_response(message=...)` 缺省 data → **`{}` 非 null**（`utils/response_utils.py` `data if data is not None else {}`）。**下游实证**：前端 `MarkReadResponse = null` 类型漂移（BF-263 立案）即该文档失真的后果。**原残留边界段的载荷口径本身也有误**：顺序错配（read-all 与 unread-count 写反）且把 read 的 `{}` 误记为 `null`——本批直证订正，原文历史记录不回写。
+
+### 二、裁定（§5.2，用户 2026-12-26/27 结构化拍板）
+
+| 项 | 决定 |
+|---|---|
+| 范围 | 仅三条操作 + 名单 20→17（AGENTS.md v3.8.7 残留边界段「需另行批准」之批准动作） |
+| mark_read 响应 | data 声明精确空 object（`OpenApiTypes.OBJECT` 实测展开 `{"type": "object", "additionalProperties": {}}`），无 nullable、无字段声明 |
+| 前端漂移 | `MarkReadResponse = null` 仅登记立案 **BF-263**（双文件证据），本批不改前端 |
+| OS-8 订正 | BBR OS-8 行 `NON_ENVELOPE_OPERATIONS`「15 条」历史漂移（BF-259 后未同步）订正为 16 + `ENVELOPE_NO_BODY_OPERATIONS` 20→17 |
+| 编号/版本 | BF-264（BF-262 已被占用）/ 前端立案 BF-263 / AGENTS v3.9.0→v3.9.1（patch 位）/ BBR v1.41→v1.42 / complete-patterns v2.9.104→v2.9.105 |
+| 开工门禁 | 双仓工作树干净（vue 子模块仅 e2e 未跟踪文件，指针 gitlink 与 HEAD 一致零差异）+ 工具链与 dev.txt 声明逐项一致（CT-7 前置）+ 当前树 schema 与 HEAD 基线**字节一致**（`IDENTICAL` 直证，零环境漂移零混入） |
+
+### 三、收口内容
+
+1. **`apps/notification/schemas.py`**：data 载荷键名单源常量 `UNREAD_COUNT_DATA_KEY = "count"` / `MARK_ALL_READ_DATA_KEY = "marked_count"` + 两 `inline_serializer` 组件 `NotificationUnreadCountData` / `NotificationMarkAllReadData`（fields 键为常量计算键，AST 双侧锚识别；组件名全仓 grep 零碰撞）；`__all__` 增列四名。
+2. **`apps/notification/views.py`**：三 FBV 于 `@api_view` **之上**（第一层装饰器）加 `@extend_schema(responses={200: OpenApiResponse(...)})`——unread-count/read-all 引 data 组件，mark_read 引 `OpenApiTypes.OBJECT`；运行期字典键改引常量（`{UNREAD_COUNT_DATA_KEY: count}` / `{MARK_ALL_READ_DATA_KEY: count}`）；不传 operation_id、不加 filters=False、不加 tags（防 oasdiff breaking）；`@permission_classes` 位置不变、视图体其余行逐行不动（零运行时行为变更）。
+3. **`core/envelope_schema.py`**：`ENVELOPE_NO_BODY_OPERATIONS` 移出三 ID（20→17）+ 头部注释同步（现余 17 条 + BF-264 移出说明，NON_ENVELOPE 16 条不动）。
+4. **`core/tests/test_openapi_envelope_contract.py`**：名单长度断言 20→17（NON_ENVELOPE 16 与 266 断言不动）。
+5. **护栏扩测 `apps/notification/tests/test_notification_openapi_contract.py`（12→19 例）**：三正向（data 键集==常量单源且 integer / mark_read 严格断言 `type=object` + 无 nullable + 无 properties/required + 无二次信封 / operationId+security 稳定）+ 反向（read-all+unread-count 参数精确空集——`.get("parameters", [])` 归一「无键」形态；mark_read 参数恰 1 path 参数 integer/required；三 operationId 与名单交集为空）+ **AST 双侧锚**（views.py `success_response(data={...})` 与 schemas.py `inline_serializer(fields={...})` 字典键均须 `ast.Name` 常量引用，任一侧字面量即红；口径分工：AST 侧比标识符名、常量值==组件 property 键名由正向用例承担）+ 模块头 docstring 同步。
+6. **文档翻牌**：BBR v1.42（三点同步 + OS-8 行订正 + 日志顶条目）/ complete-patterns v2.9.105（头部 + D-17 残留收口追记含原文载荷口径订正）/ 本活账本（BF-264 本条 + BF-263 立案 + BF-253 残留边界段指针）/ AGENTS v3.9.1（头部 + §10 条目）。
+
+### 四、验证记录（CT-4 先红后绿 + 五面直证，2026-12-27 本地实跑，权威以 CI 为准 CT-7）
+
+- **CT-4 先红**：扩测落地后对现仓跑——**5 failed / 14 passed**（3 正向 data 载荷「No response body」+ 名单交集「三 ID 仍在名单」+ AST 锚「views.py 侧 `Constant(value='count')` 字面量」——失败集与目标精确吻合；2 参数例与既有 12 例即绿属回归护栏）。
+- **实施后全绿**：notification 契约 + envelope 契约合跑 **27 passed**（19 + 8）。
+- **两点破坏性复验**：① 临时撤 unread-count 的 `@extend_schema` → `test_unread_count_data_payload_matches_runtime` **必红**（1 failed / 18 passed）；② 临时把运行期键改回字面量 `{"count": count}` → `test_data_keys_ast_anchor_both_sides` **必红**（1 failed / 18 passed）；两点恢复即 27 passed 全绿。
+- **基线重导（OS-6）**：`spectacular --format openapi-json --file api-schema-baseline.json --validate` 双跑**字节一致**（`DUAL-RUN IDENTICAL`）；五面结构化 diff（HEAD 基线 vs 新基线，operationId/路径锚不绑行号）——**顶层键零漂移 / 路径零增删 / operation 266→266 零增删 / 唯一变更恰三条且仅 `responses.200` 由 "No response body" 补 application/json body（responses 键集前后均 `{"200"}`，无新增 404——spectacular 不从 `error_response(status_code=404)` 运行时代码路径推断声明；parameters 零变化）/ 组件只增 `NotificationUnreadCountData`+`NotificationMarkAllReadData`（+2）零删零改**。oasdiff breaking 预期 0（本地无 oasdiff 二进制，以结构化五面 diff 等效直证 + 声明以 CI `api-schema-check` job 复核，沿 BF-253 先例）。
+- **实施中两处断言口径修正（如实登记）**：① `_resolve_data_schema` 初版漏解析 data 层 `$ref`（组件生成正确但断言取空 properties）——补齐动态解析对齐既有 `_paginated_component` 惯例；② mark_read 严格断言按 spectacular 对 `OpenApiTypes.OBJECT` 的真实展开形态（`{"type": "object", "additionalProperties": {}}`）写（type 精确 + 无 nullable + 无 properties/required），非初版假设的裸 `{"type": "object"}`。AST 锚交叉断言同轮统一为「源码侧比标识符名」口径。均为测试侧断言与真实 schema 形态的口径差，非生产代码返工。
+- **CI 终验证回填**：[待回填——未跑 CI 前不用未验证结论]
+
+### 五、残留边界（登记不扩批）
+
+- 其余 **17 条** `ENVELOPE_NO_BODY_OPERATIONS` 端点不动（auth 五案待 P1 显式收编；department 七条 / role 两条 / public-scan / repair batch_delete / my_permissions 待 P2 运行时批次逐个直证后显式 schema 化）。
+- 前端 `MarkReadResponse = null` 与 `src/api/notification.ts`「端点 data 为 null」注释漂移 → **BF-263【待处理】** 另案收敛（本批零前端改动）。
+- BF-253 残留边界段原文载荷口径错误（顺序错配 + null 表述）已在本条 §一订正，原文与 complete-patterns D-17 原段均为历史记录不回写。
+
+### 六、关联
+
+BF-253（残留边界来源，D-17 收口批）、D-17（complete-patterns :1658 区登记锚 + 残留收口追记）、BF-263（前端类型漂移立案，双文件证据）、BF-259（NON_ENVELOPE 15→16 历史漂移来源）、BF-262（编号占用核查对照批）；OS-5（双向红线）/ OS-6（校对义务）/ OS-7（契约护栏 + 反向护栏）/ OS-8（信封后处理与名单）；DR-1（键名单源）/ CT-4（先红后绿 + 破坏性复验）/ CT-7（CI 权威）；`core/envelope_schema.py` / `utils/response_utils.py` / `apps/notification/{schemas,views}.py`。
+
+**明确不做**：前端任何改动（含 BF-263 立案两文件、e2e/ 未跟踪目录）、其余 17 条名单端点、operation_id 显式钉住（FBV 自动生成稳定，钉住反增漂移面）、404 声明（运行时 error_response 分支不在 spectacular 推断面，声明即超前失真 OS-5）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-27（CI run 回填位见 §四）*
+
+---
+
+## BF-263【待处理】前端 mark_read 响应类型漂移——MarkReadResponse = null 与后端运行时 {} 失真｜来源：BF-264 §一「下游实证」（BF-264 基线直证 + 源码直证派生）
+
+> **登记口径**：前端类型/注释失真登记（非运行时缺陷、零越权实证）；BF-264 本批**不改前端**（范围外拍板），本条另案收敛。编号登记前重扫：BF-263 空闲（全仓 grep 零命中）。
+
+### 一、问题与定性（P3·前端声明面）
+
+BF-264 将 mark_read 端点基线声明订正为 data 空 object 后，前端两处失真文本暴露（**双文件证据**）：
+
+1. `vue-assetmanagement/src/types/notification.ts`：`export type MarkReadResponse = null`（含其上方 `[P2/B-2]` 注释「端点 data 为 null——载荷口径与 UnreadCountResponse 一致」）；
+2. `vue-assetmanagement/src/api/notification.ts`：`markRead` 的 JSDoc `@returns unwrap 后载荷（端点 data 为 null）`。
+
+运行时真值：`success_response(message=...)` 缺省 data → `utils/response_utils.py` `data if data is not None else {}` → **`{}`（空 object，非 null）**。漂移根源＝后端基线长期声明 "No response body"（BF-264 已收口），前端按失真文档推断载荷。`unwrapResponse` 剥信封后实际得 `{}`——`null` 类型声明在严格模式下会诱导调用方写 `=== null` 判别或 `?? ` 兜底而永不命中（当前无实害：调用方未消费该判别；属「类型撒谎」隐患）。**对照**：同文件 `UnreadCountResponse {count}` 与 `MarkAllReadResponse {marked_count}` 均与运行时一致（BF-262 批已订正），唯 markRead 残留。
+
+### 二、收敛预案（待拍板，不在任何在途批次内）
+
+- 类型改 `MarkReadResponse = Record<string, never>`（或 `Record<string, unknown>` 视调用方消费面定）+ 两处注释同步为「data 为空 object `{}`」；
+- 收敛前全仓 grep `MarkReadResponse` 消费点清点（预期仅 `src/api/notification.ts` markRead 返回类型一处）；
+- 前端零行为变更口径（纯类型/注释订正）；随批跑 `type-check` / `lint:ci` / `format:check`（vue-assetmanagement 子模块）。
+
+### 三、关联
+
+BF-264（本条来源批，后端声明面已收口）、BF-262（`UnreadCountResponse`/`MarkAllReadResponse` 同文件订正先例）、`vue-assetmanagement/src/api/request.ts` unwrapResponse（剥信封机制）；OS-5（文档==运行时双向红线的下游面）。
+
+*登记人：AtomCode ｜ 状态：【待处理】，2026-12-27（收敛待拍板）*

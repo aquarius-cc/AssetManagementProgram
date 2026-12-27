@@ -1,5 +1,5 @@
 # 重复代码模式活账本（Living Ledger）
-> **版本**：v2.9.104 | **最后更新**：2026-12-26 | **性质**：动态账本，取代 v1.0 静态清单
+> **版本**：v2.9.105 | **最后更新**：2026-12-27 | **性质**：动态账本，取代 v1.0 静态清单
 >
 > 本账本为"重复代码/重复实现"问题的唯一事实来源。凡新增/关闭/降级条目，必须在此登记并附证据与验证命令。
 >
@@ -1669,7 +1669,13 @@
   - **验证命令**：`cd asset_management_backend && python -m pytest apps/notification/tests core/tests/test_openapi_envelope_contract.py --ds=config.settings.test -q`（预期 128 passed）；`ruff check . && ruff format --check . && mypy . --strict`；`ruff check . --select C90 --config lint.mccabe.max-complexity=10`；`python ../scripts/check_file_length_guard.py && python ../scripts/check_function_length_guard.py && python ../scripts/check_duplicate_invariants.py`；`python ../scripts/check_api_doc_consistency.py`；`python ../scripts/generate_api_field_reference.py --check`。
   - **残留边界**：其余三条 notifications 操作（`read-all` / `unread-count` / `read`）仍声明 "No response body"（运行时分别为 `{count}` / `null` / `{marked_count}` 信封），**留 P2 批次**——名单 20→17 需用户另行批准扩大范围；本条范围内不含迁移、无跨端契约变更、前端零改动（URL 路径与 `name="notification-list"` 不变，`reverse()` 与 `src/api/notification.ts:37` 零影响）。
   - **登记**：BF-253（活账本 `docs/BugFixed/Bug修复活账本.md`）；根级 `AGENTS.md` v3.8.7；`Rules_Fiels/backend-business-rules.md` v1.39。
-- **状态**：✅ 已关闭 | 关闭日期：2026-12-24 | commit：见 BF-253 活账本条目
+  - **✅ 残留收口追记（2026-12-27，BF-264，加法口径，上方原文不回写）**：上方「残留边界」段所述三条操作（`read-all` / `unread-count` / `read`）已经用户 §5.2 拍板以 **BF-264** 收口（名单 20→17 获批），零运行时行为变更、零迁移、零跨端契约变更、前端零改动。
+    - **原文载荷口径订正（历史记录不回写，以本段为准）**：上方「残留边界」段写「运行时分别为 `{count}` / `null` / `{marked_count}`」——**顺序错配且 mark_read 口径有误**。直证（`apps/notification/views.py` + `utils/response_utils.py`）：`unread-count` → `{"count": int}`；`read-all` → `{"marked_count": int}`；`read` → `success_response(message=...)` 缺省 data → **`{}`（非 null）**（`data if data is not None else {}`）。原段把 read-all 与 unread-count 的载荷顺序写反、且把 read 的 `{}` 误记为 `null`。
+    - **落地内容**：① `apps/notification/schemas.py` 新增 data 载荷键名单源常量 `UNREAD_COUNT_DATA_KEY` / `MARK_ALL_READ_DATA_KEY` + 两 `inline_serializer` 组件（fields 键为常量计算键，供 AST 双侧锚识别）；② `views.py` 三 FBV 于 `@api_view` 之上加 `@extend_schema(responses={200: OpenApiResponse(...)})`（unread-count/read-all 引 data 组件；mark_read 引 `OpenApiTypes.OBJECT`——实测展开为 `{"type": "object", "additionalProperties": {}}`）；运行期字典键改引常量；不传 operation_id / 不加 filters / 不加 tags（防 oasdiff breaking）；③ `core/envelope_schema.py` `ENVELOPE_NO_BODY_OPERATIONS` 20→17（移出三 ID + 注释同步）；④ 双向护栏扩测至 19 例（CT-4 先红后绿：补丁前 5 failed = 3 正向 data 载荷 + 名单交集为空 + AST 双侧锚；两点破坏性复验——撤 unread-count body 声明 → 1 failed、运行期键改字面量 → AST 锚 1 failed，恢复即 27 passed 全绿）；⑤ 基线重导 `--validate` 双跑字节一致 + 五面结构化 diff（0 operation 增删仍 266 / 唯一变更恰三条且仅 `responses.200` 补 body、**responses 键集前后均 `{"200"}` 无新增 404**——spectacular 不从 `error_response(status_code=404)` 运行时代码路径推断声明 / parameters 零变化 / 组件只增 `NotificationUnreadCountData`+`NotificationMarkAllReadData` / 路径与顶层键零漂移）。
+    - **OS-8 台账数字顺带订正**：`Rules_Fiels/backend-business-rules.md` §4.8 OS-8 行「`NON_ENVELOPE_OPERATIONS` 15 条」系 BF-259 纳入 `v1_assets_assets_qr_code_image_retrieve` 后未同步的历史漂移，订正为 **16**（`core/tests/test_openapi_envelope_contract.py` 断言早已为 16）；同行 `ENVELOPE_NO_BODY_OPERATIONS` 20→17（v1.42）。
+    - **前端漂移另案立案**：`vue-assetmanagement/src/types/notification.ts` 的 `MarkReadResponse = null` 与 `src/api/notification.ts` 的「端点 data 为 null」注释同为失真文本（运行时 `{}`）——**本批不改前端**，登记 **BF-263【待处理】** 另案收敛（双文件证据收录）。
+    - **登记**：BF-264（活账本）；BF-263（前端类型漂移立案）；根级 `AGENTS.md` v3.9.1；`Rules_Fiels/backend-business-rules.md` v1.42。
+- **状态**：✅ 已关闭 | 关闭日期：2026-12-24 | commit：见 BF-253 活账本条目 | 残留边界已于 2026-12-27 随 BF-264 收口（见上方追记）
 - **登记日期**：2026-12-20 | 来源：D-7 收口时对照基线发现 | 关联：OS-5 / OS-6 / OS-7（`backend-business-rules.md` §4.8）/ `core/envelope_schema.py:52-68` / D-7 / BF-253
 
 ---
