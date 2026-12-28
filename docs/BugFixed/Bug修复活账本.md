@@ -13423,7 +13423,7 @@ BF-253（残留边界来源，D-17 收口批）、D-17（complete-patterns :1658
 
 ---
 
-## BF-263【待决策】前端 mark_read 响应类型漂移——MarkReadResponse = null 与后端运行时 {} 失真｜来源：BF-264 §一「下游实证」（BF-264 基线直证 + 源码直证派生）
+## BF-263【已关闭】前端 mark_read 响应类型漂移——MarkReadResponse = null 与后端运行时 {} 失真｜来源：BF-264 §一「下游实证」（BF-264 基线直证 + 源码直证派生）
 
 > **登记口径**：前端类型/注释失真登记（非运行时缺陷、零越权实证）；BF-264 本批**不改前端**（范围外拍板），本条另案收敛。编号登记前重扫：BF-263 空闲（全仓 grep 零命中）。
 
@@ -13446,7 +13446,21 @@ BF-264 将 mark_read 端点基线声明订正为 data 空 object 后，前端两
 
 BF-264（本条来源批，后端声明面已收口）、BF-262（`UnreadCountResponse`/`MarkAllReadResponse` 同文件订正先例）、`vue-assetmanagement/src/api/request.ts` unwrapResponse（剥信封机制）；OS-5（文档==运行时双向红线的下游面）。
 
-*登记人：AtomCode ｜ 状态：【待决策】，2026-12-27（收敛待拍板）*
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-28（收敛已落地，见下方收口记录；2026-12-27 立项）*
+
+### 四、收口记录（2026-12-28，用户拍板落地，纯前端声明面批）
+
+> **登记口径**：零后端运行时改动、零迁移、零 schema 漂移、零跨端契约变更；§1.3 无触发、§5.4 不触发沙盒期（纯类型/注释/mock 口径订正）；历史条文不回写（上方 §一/§二 原文保留）。
+
+- **类型/注释订正（前端 6 文件）**：① `vue-assetmanagement/src/types/notification.ts`——`MarkReadResponse = null` → `Record<string, never>`，注释钉正「unwrap 后载荷为 data 的空 object `{}`（BF-264 基线直证）」；同文件追加**编译期契约锁** `MarkReadResponseContractCheck`（私有 `_Assert<T extends true>` + 元组包裹双向 extends，`MarkReadResponse` 类型漂移即 `type-check` 红 TS2344，与是否被消费无关；零运行时，`src/types/**` 在 vitest.config.ts:33 覆盖率排除面内零副作用）+ 文件头 `@exports` 加法登记；② `src/api/notification.ts:54` JSDoc 同步；③ `src/stores/__tests__/notificationStore.spec.ts` 5 处 markRead mock 口径统一 `{}`（:150/:170/:359/:379 `null` + :185 `undefined as never`，对齐 `src/__tests__/notificationDualImpl.contract.spec.ts:42` 既有 `{}` 先例；:149 失真注释钉正）——**理由登记为「mock 口径对齐」语义一致性收口，非类型门禁必需**（见下方配置事实）；④ `useNotification.spec.ts:46` / `useNotificationShared.spec.ts:32` vi.mock 工厂内 `null` → `{}`（零风险一致性）。
+- **行为护栏（CT-4 两面红相留证）**：`src/api/__tests__/notification.spec.ts` markRead 例增载荷断言（mock `data: {}` → `toEqual({})` + `not.toBeNull()`）+ `expectTypeOf` 可读补充（**不作门禁依据**）。**红相实证口径**：类型门禁只认 ① `npm run type-check`（契约锁先落、类型未改时 `src/types/notification.ts(83,3): error TS2344: Type 'false' does not satisfy the constraint 'true'` 必红，类型订正后转绿）与 ② 破坏性复验（spec mock 临时改 `data: null` → vitest `1 failed | 3 passed` 必红，恢复即绿）。
+- **配置事实（如实登记，门禁落点依据）**：`vue-tsc --build` 不检查任何 spec 文件——`tsconfig.app.json:4` exclude `src/**/__tests__/*`、`tsconfig.json` 仅引用 node+app 两工程、`tsconfig.node.json` 不含 spec、eslint 用 `vueTsConfigs.recommended` 非类型感知。故编译期契约锁只能落生产源码面（`src/types/notification.ts`）；**不新增 tsconfig.spec.json**（存量测试大量 `as never` 类型债，扩面会引爆红灯）。
+- **验证矩阵（2026-12-28 本地实跑）**：前端 `type-check` / `lint:ci` / `format:check` / `test:coverage` 全绿；后端回归 `pytest apps/notification/tests/test_notification_openapi_contract.py core/tests/test_openapi_envelope_contract.py --ds=config.settings.test -q` **27 passed**（零后端改动仅确认，ruff/mypy/spectacular 豁免）；文档护栏 `check_stale_pending.py`（G-11 本体所在，经 `check_duplicate_invariants.py:20` 导入 + `:531-532` main 注入调用，双脚本同跑双覆盖）/ `check_ledger_consistency.py` / `check_duplicate_invariants.py` 全绿。新写文本避开 G-11 拦截词「待确认/待拍板」（「待回填」经直证不在拦截面，BF-264 :13408 占位符保留安全）。
+- **CI 终验证**：随本批 push 的「CI Pipeline」run 结论回填于 BF-264 :13408 占位符处（同一 run 兼验 BF-263 前端门禁与 BF-264 后端 schema/基线零漂移）；回填前不填未验证结论（CT-7）。
+
+### 五、关联（收口追加）
+
+BF-264（来源批，:13408 CI 回填位同 run 结清）、BF-269（同工作树前置批，b6c26b3 已推送 CI 绿直证）、`vue-assetmanagement/src/__tests__/notificationDualImpl.contract.spec.ts:42`（`{}` mock 先例）；根级 `AGENTS.md` v3.9.3；`Rules_Fiels/Duplicate_Codes/complete-patterns.md` v2.9.109（D-17 区追记）。
 
 ---
 

@@ -1,5 +1,5 @@
 # 重复代码模式活账本（Living Ledger）
-> **版本**：v2.9.108 | **最后更新**：2026-12-28 | **性质**：动态账本，取代 v1.0 静态清单
+> **版本**：v2.9.109 | **最后更新**：2026-12-28 | **性质**：动态账本，取代 v1.0 静态清单
 >
 > 本账本为"重复代码/重复实现"问题的唯一事实来源。凡新增/关闭/降级条目，必须在此登记并附证据与验证命令。
 >
@@ -1691,7 +1691,8 @@
     - **OS-8 台账数字顺带订正**：`Rules_Fiels/backend-business-rules.md` §4.8 OS-8 行「`NON_ENVELOPE_OPERATIONS` 15 条」系 BF-259 纳入 `v1_assets_assets_qr_code_image_retrieve` 后未同步的历史漂移，订正为 **16**（`core/tests/test_openapi_envelope_contract.py` 断言早已为 16）；同行 `ENVELOPE_NO_BODY_OPERATIONS` 20→17（v1.42）。
     - **前端漂移另案立案**：`vue-assetmanagement/src/types/notification.ts` 的 `MarkReadResponse = null` 与 `src/api/notification.ts` 的「端点 data 为 null」注释同为失真文本（运行时 `{}`）——**本批不改前端**，登记 **BF-263【待决策】** 另案收敛（双文件证据收录）。
     - **登记**：BF-264（活账本）；BF-263（前端类型漂移立案）；根级 `AGENTS.md` v3.9.1；`Rules_Fiels/backend-business-rules.md` v1.42。
-- **状态**：✅ 已关闭 | 关闭日期：2026-12-24 | commit：见 BF-253 活账本条目 | 残留边界已于 2026-12-27 随 BF-264 收口（见上方追记）
+    - **✅ BF-263 收口追记（2026-12-28，加法口径，上方原文不回写）**：上方「前端漂移另案立案」所述 `MarkReadResponse = null` 与「端点 data 为 null」注释失真已经用户拍板以 **BF-263** 收口——`vue-assetmanagement/src/types/notification.ts` 类型改 `Record<string, never>` 并追加编译期契约锁 `MarkReadResponseContractCheck`（`_Assert` + 元组双向 extends，类型漂移即 type-check 红 TS2344；vue-tsc --build 不检查 spec 故落生产源码面，不新增 tsconfig.spec.json）；`src/api/notification.ts` JSDoc 同步；`notificationStore.spec.ts` 5 处 markRead mock 口径统一 `{}`（对齐 `notificationDualImpl.contract.spec.ts:42` 先例）+ 两 composable spec 工厂内同步；`api/__tests__/notification.spec.ts` 增 `toEqual({})` 载荷断言（CT-4 两面红相留证）。零后端运行时改动/零迁移/零 schema 漂移；验证前端四门禁全绿 + 后端两契约文件 27 passed。登记：BF-263（活账本【已关闭】）；根级 `AGENTS.md` v3.9.3。
+- **状态**：✅ 已关闭 | 关闭日期：2026-12-24 | commit：见 BF-253 活账本条目 | 残留边界已于 2026-12-27 随 BF-264 收口（见上方追记）| 前端漂移已于 2026-12-28 随 BF-263 收口（见上方追记）
 - **登记日期**：2026-12-20 | 来源：D-7 收口时对照基线发现 | 关联：OS-5 / OS-6 / OS-7（`backend-business-rules.md` §4.8）/ `core/envelope_schema.py:52-68` / D-7 / BF-253
 
 ---
