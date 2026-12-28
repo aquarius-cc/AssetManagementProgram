@@ -13636,3 +13636,51 @@ C-2（complete-patterns :880-894，前端收口批与另案出处）、BF-264（
 BF-263（:13426，本条来源批——CI 盯守中暴露）、BF-264（:13373，:13408 回填依据 run 52245187857 重跑 16/16 绿已结清，不受本条影响）、`.github/workflows/ci.yml:219-271`（backend-test job 与 90% 步骤本体）、CT-7（CI 权威）、CD Pipeline「校验 CI 结论与提交一致性」（连带失败面）。
 
 *登记人：AtomCode ｜ 状态：【待决策】，2026-12-28（收敛方案待拍板，BF-263 批不扩）*
+
+---
+
+## BF-271【已关闭】审查报告第 5 类残余收口——信封名单反向集合等值锁 + dashboard 参数常量单源 + 同名参数异语义描述纠偏 + 前端编译期契约锁（R1–R5）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 5 类 5-7/5-8/5-9（:165）+ 第 1 类 1-2（:158）残余漂移与护栏缺口
+
+> **登记口径**：本条范围以实施清单反向生成，共 **19 个实施落点**（后端 9 + 前端 5 + 治理文档 5），与 R1–R5 逐项对齐；声明面/护栏/测试/文档批，零运行时行为变更、零迁移、零跨端契约结构变更。**编号登记前重扫**：BF-270 已被 CI timeout 立案占用（:13619，2026-12-28 登记，与本条无关），BF-271 全仓 grep 零命中空闲，经用户拍板取 **BF-271**。G-11 纪律：本条目主题词与待定措辞不同行共存，不触拦截词。
+
+### 一、问题与定性（P3·声明面/护栏）
+
+20261221 审查第 5 类残余与护栏缺口五项（R1–R5）：① **R1 非 JSON 2xx 端点反向集合等值锁缺口**——B1 豁免表仅列 5 根级端点漏 15 xlsx 导出 + qr-code-image（BF-259 已补名单 15→16），但缺 schema→名单反向等值锁（新非 JSON 端点漏登名单失去防呆无断言拦截）；② **R2 dashboard trend/expiring_assets 参数声明零参数**——schema 零参数声明与运行时消费 days/start_date/end_date 失真（BF-261 已补显式声明，本批收口常量单源与注释层 365→366 订正）；③ **R3 AssetQueryParams 声明失真**——漏 8 态枚举与 keyword/ordering（BF-258 已补前端类型，本批收口编译期契约锁）；④ **R4 searchAvailableAssets 参数类型窄于运行时**——仅 page/page_size 窄于 6 过滤键（BF-261 已补类型，本批收口编译期契约锁）；⑤ **R5 search_available 与 combine_search 同名参数 asset_contract_code 异语义描述失真**——search_available 运行时 icontains 模糊但声明回落共享表精确匹配长描述（OS-9 同名参数异语义须分别如实）。**定性**：声明面/护栏/测试/文档批，零运行时行为变更、零迁移、零跨端契约结构变更。
+
+### 二、实施清单（19 落点）
+
+**后端（9 落点，`asset_management_backend/`）**：
+1. `core/envelope_schema.py:29` 注释「15 条」→「15 条 + BF-259 补登 qr-code-image = 16 条」（名单本体已 16 条，仅注释去漂移）；
+2. `core/tests/test_openapi_envelope_contract.py` 新增 `test_non_json_2xx_operations_match_registered_list`：schema 实测非 JSON 2xx operationId 集合 == `NON_ENVELOPE_OPERATIONS`（set 等值，漏登/多登差集双向输出），与既有 `test_non_json_operations_untouched`（名单→schema 单向）合拢双向面；
+3. `apps/assetmanagement/views/dashboard_view.py` 新增四常量 `DAYS_WINDOW_DEFAULT=30`/`DAYS_WINDOW_UPPER=365`/`LIMIT_DEFAULT=10`/`LIMIT_UPPER=100`，`_limit_parameter`/`_days_parameter`/`_trend_date_parameters` days 参数与四处 `_parse_int_param` 调用点全改引常量（f-string 文本逐字等价，基线零漂移直证）；`MAX_TREND_SPAN_DAYS=366` 保持 selector 导入；
+4. `docs/api_field_annotations.json:724/728` trend start/end note「跨度 ≤365 天」→「≤366 天」（注释层参考值订正；文档无 trend region 故 `API详细文档0608.md` 零改动，`--check` 绿直证）；
+5. `apps/assetmanagement/schemas/asset_action_schemas.py` `_query_param` 增可选 `description` 入参（显式优先，回落共享表）+ 覆盖表 `_SEARCH_AVAILABLE_PARAM_OVERRIDES`（asset_code 同文本显式化防表演进漂移 / asset_contract_code 精确→模糊），`build_search_available_schema` 接入；combine_search 精确匹配描述不变；
+6. `apps/assetmanagement/selectors/asset_selector.py:218` `get_available_assets` docstring「精确匹配」→「模糊匹配」（运行时 :240-242 icontains 直证）；
+7. `core/tests/test_asset_openapi_contract.py` 新增两条描述回归锁 `test_search_available_contract_code_description_fuzzy`（含模糊不含精确）/ `test_combine_search_contract_code_description_exact`（含精确）；
+8. `apps/assetmanagement/tests/test_dashboard_view_api.py` `_baseline_params` 拆为 `_baseline_parameters`（完整参数对象列表，保留 BF-262 双条件向上搜索锚）+ 派生名集合，新增 `test_trend_description_bounds_match_runtime`（断言值从 selector/view 常量导入，不硬编码）；
+9. 基线重导 `api-schema-baseline.json`：`--validate` 双跑字节一致，唯一 hunk = `v1_assets_assets_search_available_list` 的 asset_contract_code description 一行（精确→模糊）。
+
+**前端（5 落点，`vue-assetmanagement/`）**：
+1. `src/types/asset.ts` `SearchAvailableAssetsParams` 注释订正（6 键模糊 icontains）+ 新增编译期契约锁 `SearchAvailableAssetsParamsContractCheck`/`AssetQueryParamsContractCheck`（`_Assert`+`_IsAny` 双向 extends，沿 BF-263 `MarkReadResponseContractCheck` 先例，type-check 红 TS2344 与消费无关）；
+2. `src/api/dashboard.ts` 导出 `AssetTrendParams`（含 days 键 + 索引签名对齐 request.get Record 形参）+ 文件头 @exports 同步 + `getAssetTrend` 参数类型共源 + JSDoc 补 days；
+3. `src/stores/dashboard.ts` 共源导入 `AssetTrendParams`，`fetchAssetTrend` 参数类型切换 + JSDoc 同步；
+4. `src/api/asset.ts` `searchAvailableAssets` JSDoc 补 6 键 icontains 说明 + `combineSearch` JSDoc asset_contract 精确→模糊（运行时 FIELD_FILTER_KEYS 直证）；
+5. `src/api/__tests__/dashboard.spec.ts` 新增 `getAssetTrend({ days: 7 })` 透传用例 + `src/api/__tests__/asset.spec.ts` 扩展完整 6 键 + page 透传用例（仅运行时透传，不加 expectTypeOf）。
+
+**治理文档（5 落点）**：活账本 BF-271 本条 + `Rules_Fiels/Duplicate_Codes/complete-patterns.md` v2.9.111 + 根级 `AGENTS.md` v3.9.4（头部 + §10）+ `Rules_Fiels/backend-business-rules.md` v1.43（三点同步 + OS-7/8/9 增补）。
+
+### 三、验证与门禁（CT-4 先红后绿，本地实跑，权威以 CI 为准 CT-7）
+
+**后端**：定向三文件 `test_openapi_envelope_contract.py`/`test_asset_openapi_contract.py`/`test_dashboard_view_api.py` **75 passed**；基线重导 `--validate` 双跑字节一致 + 结构化 diff 单 hunk 验收（trend/days 描述零漂移）；`generate_api_field_reference.py --check` 绿（文档无 trend region，`API详细文档0608.md` 零改动）；ruff check/format/C90/mypy --strict/长度/重复/G-11/账本一致性护栏全绿。
+
+**前端**：type-check（vue-tsc --build）全绿 + lint:ci 全绿 + format:check 全绿（types/asset.ts prettier --write 修复后复验）+ 定向 vitest 三文件 **74 passed** + test:coverage **3292/3293**（唯一失败 `requestSequenceSingleSource.spec.ts` 断言 b 系 C-21 全量 AST 扫描 5s 超时环境波动——本批零 seq 代码触碰，单文件复跑 3 passed 1668ms 直证非本批引入）。
+
+**CT-4 三项红绿实证**：① 临时从 `NON_ENVELOPE_OPERATIONS` 移除 `v1_assets_assets_qr_code_image_retrieve` → `test_non_json_2xx_operations_match_registered_list` 判红 → 恢复转绿；② 临时删除 `SearchAvailableAssetsParams` 的 asset_contract_code 显式字段 → `npm run type-check` 报 TS2344 → 恢复 exit 0；③ 临时将 asset_contract_code 覆盖描述改回「精确匹配」→ `test_search_available_contract_code_description_fuzzy` 判红 → 恢复转绿。
+
+### 四、编号说明与关联
+
+**编号说明**：登记前重扫——BF-270 已被 CI timeout 立案占用（:13619，2026-12-28 登记，与本条无关），BF-271 空闲（全仓 grep 零命中），经用户拍板取 BF-271。
+
+**关联**：BF-259（qr-code-image 名单补登先例）、BF-261（dashboard 参数声明 + searchAvailableAssets 类型先例）、BF-258（AssetQueryParams 声明订正先例）、BF-263（编译期契约锁 `MarkReadResponseContractCheck` 先例）、BF-245（OS-9 自定义查询 action 参数声明先例）、OS-7/8/9（backend-business-rules.md §4.8）、CT-4（先红后绿）、§1.3（零跨端契约结构变更）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-28（验证矩阵全绿后收口）*
