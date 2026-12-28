@@ -13008,7 +13008,7 @@ BF-251（编号撞号顺延先例 :12843）、BF-237（口径①谓词单源）�
 
 ### 五、残留边界
 
-其余三条 notifications 操作（`read-all` / `unread-count` / `read`）仍声明 "No response body"（运行时分别为 `{count}` / `null` / `{marked_count}` 信封），**留 P2 批次**——名单 20→17 需用户另行批准扩大范围；本批范围内零迁移、无跨端契约变更、前端零改动。→ **已由 BF-264 收口（2026-12-27，名单 20→17 获批落地）**；且原文载荷顺序/null 表述以 BF-264 订正为准（直证：unread-count→`{count}` / read-all→`{marked_count}` / read→`{}` 非 null，原文顺序错配且 mark_read 误记 null；历史记录不回写）。范围外另案：后端 `out_asset_view.py` `OUTASSET_STATUS_MAP` 死常量（C-2 批登记）待独立处理。
+其余三条 notifications 操作（`read-all` / `unread-count` / `read`）仍声明 "No response body"（运行时分别为 `{count}` / `null` / `{marked_count}` 信封），**留 P2 批次**——名单 20→17 需用户另行批准扩大范围；本批范围内零迁移、无跨端契约变更、前端零改动。→ **已由 BF-264 收口（2026-12-27，名单 20→17 获批落地）**；且原文载荷顺序/null 表述以 BF-264 订正为准（直证：unread-count→`{count}` / read-all→`{marked_count}` / read→`{}` 非 null，原文顺序错配且 mark_read 误记 null；历史记录不回写）。范围外另案：后端 `out_asset_view.py` `OUTASSET_STATUS_MAP` 死常量（C-2 批登记）待独立处理。→ **已由 BF-269 收口（2026-12-28，删死常量一行 + G-3 导出面护栏扩展 + `_check_g3_inline_maps` G-0 零字节口径对齐，见下方 BF-269 条目；历史记录不回写）**。
 
 ### 六、关联
 
@@ -13562,3 +13562,38 @@ BF-261（本条来源批，受控栈帧摘要已落地）、`config/settings/bas
 BF-255（:13075，需求裁决登记，方案 B 拍板来源）、BF-262（:13312，落地批，12 端点 filter 化）、BF-263（:13426，mark_read 类型漂移立案，撞号订正对照）、`usePaginationSearch.ts:60-65/167-174`（searchParamName 机制）、`useSmartListConfig.ts:45-46/67/122`（工厂单源）、`OutAssetDetails.vue:196-201`（显式 keyword）、`test_export_filter_scope.py:370-394`（误键反例）、`test_p2_04_export_endpoints.py:75-95/226-290`（HTTP 等值用例）、DR-1（键名单源）、CT-4（先红后绿）、G-11（文档纪律护栏）。
 
 *登记人：AtomCode ｜ 状态：【进行中】，2026-12-28（门禁待跑，收尾提交后按 BF-251 先例翻牌【已关闭】）*
+
+---
+
+## BF-269【已关闭】C-2 另案销项——后端 out_asset_view.py 死常量收口 + G-3 导出面护栏扩展 + _check_g3_inline_maps G-0 零字节口径对齐｜来源：C-2 销项段「范围外另案」（complete-patterns :894）+ BF-264 §五残留边界（:13011）
+
+> **登记口径**：本条为 **C-2 前端收口批（2026-12-24，commit aa89e0f）的范围外另案独立收口**——后端子模块代码批（死常量一行）+ scripts 护栏批（G-3 扩展模块 + 夹具 + 既有 G-0 口径对齐）+ 纯文档批；零运行时行为变更、零迁移、零跨端契约变更、schema 零漂移。**编号登记前重扫**：活账本最新 BF-268（:13526【进行中】），BF-269 空闲（活账本内 grep 零命中）。G-11 纪律：本条目主题词与待定措辞不同行共存，不触拦截词。
+
+### 一、问题与定性（P3·死常量 + 护栏覆盖面缺口 + 既有 G-0 假红缺陷）
+
+1. **后端死常量**：`out_asset_view.py:40` 的 `OUTASSET_STATUS_MAP = dict(OutAsset.OUTASSET_STATUS_CHOICES) if hasattr(...) else {}` 为后端全仓唯一命中即定义处（grep 实证零引用）；其值实为出库前状态 2 值（`models/out_asset.py:61-67` `OutassetPreviousStatus`：in_store/recycled_pending），与前端已删除的 8 态别名同名不同域——C-2「双域命名碰撞」判定的后端残留面。模型 `OUTASSET_STATUS_CHOICES` 本身**不可删**：`config/settings/base.py:437` 的 spectacular "OutassetStatusEnum" 仍引用它。
+2. **护栏覆盖面缺口**：C-2 前端收口删了四符号与 outasset 分支，但无机器护栏锁死回潮——`G3_SCAN_EXEMPT`（`check_duplicate_invariants.py:243-248`）恰含 statusMapping.ts/Format.ts（回潮高危面），既有 G-3 内联扫描对其跳过，别名回潮将完全漏检（假绿）。
+3. **既有 G-0 假红缺陷（本批发现并修复）**：`_check_g3_inline_maps:260-265` 裸 `if not text:` 即 append「G-0 解码失败（非空文件不可解码）」，无零字节保护——`line_metrics.read_text` 对零字节与解码失败同返空串，零字节 .ts/.vue 必被误判，且文案自称「非空」名实不符，与 `_source:56-57`「零字节合法跳过」口径不一致。
+
+### 二、收口内容（3 项落地 + 1 项附带修复）
+
+1. **删死常量**：`out_asset_view.py:40` 一行删除，收拢为 PEP8 双空行；`OutAsset` import 保留（`ModelViewSet[OutAsset]` :53 泛型消费）；模型枚举与 settings 引用不动 → schema 应逐字零漂移（验证矩阵 #3 直证）。
+2. **新建 G-3 扩展护栏 `scripts/check_c2_export_surface.py`**：独立模块（主脚本实测 462 逻辑行余量 38 行，不够新检查约 25-35 行，沿 G-11/G-12 先例**预判性抽离**——「524>500」为 G-11 历史事实非本批实测）；`set_scan_context(root, frontend, blocking)` 三参注入、main 单一入口、ci.yml 调用方式不变；判红谓词 = 四符号（OUTASSET_STATUS_MAP / OutAssetCurrentStatus / getOutAssetStatusText / getOutAssetStatusTagType）行首锚定 export 声明与 `export { ... as OutAssetCurrentStatus }` re-export + StatusTag.vue 代码行 outasset 字面量；扫 `src` 下 *.ts/*.vue 仅排 `__tests__`，**不复用 G3_SCAN_EXEMPT**；注释状态机（`//` + `/* */`/`<!-- -->` 成对）跳注释留痕（outasset.ts:50 JSDoc 实锤形态零误红）；零字节 `st_size` 保护；`FRONTEND/src` 缺失容缺早退（防只写后端夹具用例耦合）。
+3. **夹具 `scripts/tests/test_duplicate_invariants.py` +7**：红×3（statusMapping.ts 内 export 回潮——正处 G3_SCAN_EXEMPT 直证豁免洞已封 / re-export 回潮 / StatusTag 分支回潮）；绿×2（JSDoc+HTML 注释留痕不红 / 零字节 .ts 不红——main 层双覆盖新模块保护与 `:261` 修复）；tmp_path 双拍探针（复制真仓 statusMapping.ts 原样→绿兼证真仓现文件零误红，追加回潮 export 行→红，零工作树写入）；真仓默认绿锚。基线 55→62 passed。
+4. **附带口径对齐**：`_check_g3_inline_maps` G-0 判定改「not text 且 st_size > 0」——与 `_source` 零字节语义对齐；真仓零字节 .ts/.vue 实测 0 个（现护栏 PASS 即反证），零行为变化。
+
+### 三、验证记录
+
+- 门禁 #0：三仓 `git status --short` 干净（父仓仅 `? vue-assetmanagement` 子模块未跟踪聚合显示，vue 子模块仅已知未跟踪 e2e/，双 gitlink 与 HEAD 一致无 `+` 前缀）。
+- `check_duplicate_invariants.py` 真仓 PASS（exit 0，改动后与收尾各跑一次）；`pytest scripts/tests/test_duplicate_invariants.py scripts/tests/test_scripts_length_guard.py` **62 passed**（基线 55 + 新增 7）；双拍探针绿→红双证。
+- 验证矩阵其余各项（后端全量 pytest / manage.py check / spectacular 零漂移 / ruff C90 / check_ci_orchestration / generate_api_field_reference / check_ledger_consistency / check_stale_pending）见收尾汇总，CT-7 工具链已对齐（ruff 0.17.1 / mypy 2.1.0 / pytest 9.1.1 / Django 6.0.8 = dev.txt 声明版）。
+
+### 四、残留边界（同型观察登记，新发现不静默，本批不扩）
+
+`_g3_frontend_status_keys:189-192` 存在同款裸 `if not text:` 判定——但其目标锁定 types/asset.ts 单文件，零字节该文件本经「枚举无可提取成员值」谓词判红、行为等价，仅 G-0 文案微偏 → 留待后续护栏批次统一口径，不在本批修复（complete-patterns v2.9.108 销项注记同步登记）。
+
+### 五、关联
+
+C-2（complete-patterns :880-894，前端收口批与另案出处）、BF-264（:13373，§五残留边界 :13011 另案句出处）、BF-254（G-11 抽离先例）、B-47（G-12 抽离先例）、BF-252（G-3 对称化先例）、`scripts/check_c2_export_surface.py`（护栏本体）、`scripts/check_duplicate_invariants.py`（main 单一入口 + `:261` 对齐）、`scripts/check_stale_pending.py:29-41`（注入形态先例）、`scripts/tests/helpers.py`（write 夹具助手）、DR-1（单源）、CT-4（先红后绿）、§5.4（不触发沙盒期判定）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-28（验证矩阵全绿后收口）*

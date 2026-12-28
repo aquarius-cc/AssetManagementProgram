@@ -3,6 +3,8 @@
 护栏：scripts/check_duplicate_invariants.py（进程内调用 main()，--root 注入夹具根）。
 """
 
+from pathlib import Path
+
 import check_duplicate_invariants as g
 from helpers import write, write_bom
 
@@ -719,3 +721,111 @@ def test_g12_out_of_scope_app_not_scanned(tmp_path, capsys):
 def test_g12_real_repo_green_anchor():
     """真仓绿锚：无 --root 默认扫真实仓——提交 1-3 已收口 35 签名 + 25 守卫 → G-12 0 违规 PASS。"""
     assert g.main([]) == 0
+
+
+# ---------------- C-2 导出面回潮自测（G-3 扩展，BF-269） ----------------
+
+STATUS_MAPPING_TS = "vue-assetmanagement/src/utils/statusMapping.ts"
+OUTASSET_TS = "vue-assetmanagement/src/types/outasset.ts"
+STATUS_TAG_VUE = "vue-assetmanagement/src/components/commoncomponents/StatusTag.vue"
+
+# 真仓 StatusTag.vue:1-13 头注释实锤形态：HTML 注释体内部行不以 <!-- 开头，
+# 仅按行首 <!-- 跳过不足以覆盖（状态机存在的理由）
+_G3_C2_JSDOC_COMMENT = (
+    "<!--\n"
+    "@file 状态标签组件\n"
+    "  - detils/OutAssetBasicDetails.vue: 出库详情状态展示\n"
+    "  - utils/statusMapping: 状态枚举映射表\n"
+    "-->\n"
+)
+
+
+def test_c2_export_decl_in_exempt_file_red(tmp_path, capsys):
+    """export 回潮红：刻意写在 statusMapping.ts（正处 G3_SCAN_EXEMPT）——
+    直证新检查不复用豁免集，豁免洞已封。"""
+    write(
+        tmp_path / STATUS_MAPPING_TS,
+        "import { AssetCurrentStatus } from '@/types/asset'\n"
+        "export const OUTASSET_STATUS_MAP = { in_store: '在库' }\n",
+    )
+    assert g.main(["--root", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "G-3" in out and "导出面回潮" in out
+
+
+def test_c2_reexport_as_outasset_current_status_red(tmp_path, capsys):
+    """re-export 回潮红：OP-14 历史形态 export { X as OutAssetCurrentStatus }。"""
+    write(
+        tmp_path / OUTASSET_TS,
+        "export { AssetCurrentStatus as OutAssetCurrentStatus }\n",
+    )
+    assert g.main(["--root", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "G-3" in out and "导出面回潮" in out
+
+
+def test_c2_status_tag_outasset_branch_red(tmp_path, capsys):
+    """StatusTag.vue mapType outasset 分支回潮红（联合类型与 MAP_SELECTOR 两面）。"""
+    write(
+        tmp_path / STATUS_TAG_VUE,
+        "<template><div/></template>\n"
+        "<script setup lang=\"ts\">\n"
+        "const props = defineProps<{\n"
+        "  mapType?: 'asset' | 'outasset'\n"
+        "}>()\n"
+        "</script>\n",
+    )
+    assert g.main(["--root", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "G-3" in out and "mapType outasset 分支" in out
+
+
+def test_c2_jsdoc_comment_mentions_stay_green(tmp_path, capsys):
+    """绿：真仓 outasset.ts:50 实锤 JSDoc 形态——注释体提及四符号名不判红
+    （HTML 注释体 + 星号行双形态；状态机覆盖）。"""
+    write(
+        tmp_path / OUTASSET_TS,
+        "/**\n"
+        " * [OP-14/DR-1] 原 OutAssetCurrentStatus 枚举与 AssetCurrentStatus 8 值完全重复，\n"
+        " * [C-2 收口 2026-12-24] 别名 re-export 已删除（零消费者）。\n"
+        " */\n"
+        "export interface OutAssetDetail { recordcode: string }\n",
+    )
+    write(tmp_path / STATUS_TAG_VUE, _G3_C2_JSDOC_COMMENT + "<template><div/></template>\n")
+    assert g.main(["--root", str(tmp_path)]) == 0
+    assert "[RESULT] PASS" in capsys.readouterr().out
+
+
+def test_c2_zero_byte_ts_stays_green(tmp_path, capsys):
+    """绿：零字节 .ts 合法跳过（新模块 st_size 保护 + 修复后 _check_g3_inline_maps
+    :261 口径对齐——main 层双覆盖，任一缺位此处即红）。"""
+    write(tmp_path / "vue-assetmanagement/src/types/empty.ts", "")
+    assert g.main(["--root", str(tmp_path)]) == 0
+    assert "[RESULT] PASS" in capsys.readouterr().out
+
+
+def test_c2_real_repo_green_anchor(tmp_path):
+    """真仓双拍探针（tmp_path 等价变异，零工作树写入）：
+    第一拍复制真仓 statusMapping.ts 原文 → 绿（兼证真仓现文件零误红，注释留痕被
+    状态机正确跳过）；第二拍追加回潮 export 行 → 红且含 G-3 导出面回潮标记。"""
+    import shutil
+
+    real_src = (
+        Path(__file__).resolve().parents[2] / "vue-assetmanagement" / "src" / "utils" / "statusMapping.ts"
+    )
+    assert real_src.exists(), f"真仓锚文件缺失: {real_src}"
+    mirror = tmp_path / "vue-assetmanagement" / "src" / "utils"
+    mirror.mkdir(parents=True)
+    shutil.copy(real_src, mirror / "statusMapping.ts")
+    # 第一拍：原样复制 → 绿
+    assert g.main(["--root", str(tmp_path)]) == 0
+    # 第二拍：追加回潮行 → 红（G3_SCAN_EXEMPT 内文件，直证豁免洞已封）
+    with open(mirror / "statusMapping.ts", "a", encoding="utf-8") as f:
+        f.write("\nexport const OUTASSET_STATUS_MAP = ASSET_STATUS_MAP\n")
+    assert g.main(["--root", str(tmp_path)]) == 1
+
+
+def test_c2_real_repo_default_green(capsys):
+    """真仓绿锚：无 --root 默认扫真实仓——C-2 已收口（2026-12-24）→ 导出面 0 违规 PASS。"""
+    assert g.main([]) == 0
+    assert "[RESULT] PASS" in capsys.readouterr().out

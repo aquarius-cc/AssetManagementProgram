@@ -16,6 +16,7 @@ import re
 import sys
 from pathlib import Path
 
+import check_c2_export_surface  # G-3 扩展（C-2 导出面回潮拦截，BF-269 余量预判抽离，main 单一入口注入调用，DR-1）
 import check_stale_pending  # G-11 实现（BF-254 触限抽离，main 单一入口注入调用，DR-1）
 import check_user_context  # G-12 实现（B-47 后续批次，逼近 500 逻辑行上限沿 G-11 先例抽离，main 单一入口注入调用，DR-1）
 from line_metrics import iter_py_files, read_text
@@ -258,7 +259,9 @@ def _check_g3_inline_maps():
         if "__tests__" in path.parts or rel in G3_SCAN_EXEMPT:
             continue
         text = read_text(path)
-        if not text:
+        # BF-269 口径对齐：零字节合法跳过（沿 _source 语义）——read_text 对零字节与
+        # 解码失败同返空串，裸 not text 会把空 .ts/.vue 误判为解码失败（假红）
+        if not text and path.stat().st_size > 0:
             BLOCKING.append(
                 f"G-0 解码失败 {path.relative_to(ROOT)}（非空文件不可解码，fail-closed）"
             )
@@ -511,6 +514,12 @@ def main(argv=None) -> int:
     check_g1_closed_patterns_absent()
     check_g2_operation_log_single_impl()
     check_g3_frontend_single_source()
+    # C-2 导出面回潮拦截（G-3 扩展，BF-269）——实现抽离至 check_c2_export_surface.py
+    # （本文件实测 462 逻辑行余量 38 行，不够本检查约 25-35 行，沿 G-11/G-12 先例
+    # 预判性抽离）——main 仍单一入口：注入扫描根与 BLOCKING 聚合列表，退出码语义
+    # 与 ci.yml 调用方式不变（DR-1）。
+    check_c2_export_surface.set_scan_context(ROOT, FRONTEND, BLOCKING)
+    check_c2_export_surface.check_c2_export_surface_absent()
     check_g5_no_shadow_modules()
     check_g6_batch_delete_services_carry_user()
     check_g7_view_batch_delete_wired()
