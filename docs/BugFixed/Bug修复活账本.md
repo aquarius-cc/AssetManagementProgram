@@ -13189,6 +13189,8 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 
 **源指针订正注记（20261221 收口批，历史正文不回写，以本注记为准）**：本条标题与正文所引报告行号系登记时旧值，现值订正——发现 3-1 :86→**:88**、发现 3-2 :90→**:93**、第 5 类 5-7~5-9 汇总（5-8 所在）:156→**:165**（均指 `docs/Review/资产管理系统全仓审查报告20261221.md`）。另：3-1/3-2 已随本条关闭，同报告第 3 类发现 1-1 的重算收口见 BF-246。
 
+**零 Bug 收口补强注记（2026-12-28，历史正文不回写，以本注记为准）**：3-1/3-2 业务代码已闭环（后端 a8847c9 / 前端 90124f6，现仓复核全绿），为达成「零 Bug 收口」补齐三项残余（方案 A，用户拍板 @extend_schema 一并落地）：① **结算态口径集成用例**——`test_contract_view_api.py` 增 `test_batch_create_settlement_status_amount_unpaid`（settlement_done + 结算价 8000 + 已付 3000 → amount_unpaid==5000 端到端）与超限反例 `test_batch_create_settlement_ceiling_exceeded`（HTTP 200 + fail_items error_code==PAYMENT_EXCEEDS_CEILING + 事务回滚不落库）；参数化例实证订正：批量入口 ChoiceField 仅收前七态，final_check/project_finished 属 FSM 后段经 400 拦截（既有契约，非本批引入）。② **字段契约结构性护栏**——新增 `test_contract_field_contract.py` 三层（golden 键集精确相等 13/23 键 + contract_warranty_period 模型/序列化器双墓碑 + 前端 transformToApiData/buildSubmitData 键集 ⊆ 序列化器字段集跨端比对，锚搜索解析前端子模块、fail-closed 不 skip；红验证经注入假键实证拦截力）。③ **schema 声明收口**——`contract_view.py` batch_create 补 @extend_schema（request=ContractBatchCreateSerializer + data 层 inline_serializer，success_items 对齐运行时 ContractCreateSerializer、fail_items.input_data 用 JSONField 松声明；叠放顺序实证 @extend_schema 须置 @action 之上否则静默失效）；三源同步已落（api-schema-baseline.json 重导 + api_field_annotations.json 补 batch-create 条目 + generate_api_field_reference.py --write/--check 双过）。**存量数据处置**：a8847c9 之前导入的存量合同 settlemented_price/initial_check_date/final_check_date 三列仍为 NULL（Excel 原表未留存，无法自动回填），须业务侧补录或重导——属数据运营动作，非代码缺陷，本条登记为已知残余。文档 contract_warranty_period 废弃注记维持现状；资产域 asset_warranty_period 是另一字段不属本批。
+
 ---
 
 ## BF-259【已关闭】非信封端点登记缺口——B1 豁免表补登 + qr-code-image 纳入 NON_ENVELOPE_OPERATIONS（发现 1-2 声明面）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 5 类发现 1-2（:150）
@@ -13611,3 +13613,26 @@ BF-255（:13075，需求裁决登记，方案 B 拍板来源）、BF-262（:1331
 C-2（complete-patterns :880-894，前端收口批与另案出处）、BF-264（:13373，§五残留边界 :13011 另案句出处）、BF-254（G-11 抽离先例）、B-47（G-12 抽离先例）、BF-252（G-3 对称化先例）、`scripts/check_c2_export_surface.py`（护栏本体）、`scripts/check_duplicate_invariants.py`（main 单一入口 + `:261` 对齐）、`scripts/check_stale_pending.py:29-41`（注入形态先例）、`scripts/tests/helpers.py`（write 夹具助手）、DR-1（单源）、CT-4（先红后绿）、§5.4（不触发沙盒期判定）。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-28（验证矩阵全绿后收口）*
+
+---
+
+## BF-270【待决策】CI backend-test job 45 分钟 timeout 与 4 次串行 pytest 时长冲突——确定性取消致 CI 汇总/CD 连带失败｜来源：BF-263 收口批 CI 盯守实证（run 52245187857 首跑 + run 52288573063 两轮均取消）
+
+> **登记口径**：CI 配置缺陷立案（非本批引入、非代码红）；BF-263 收口批（b1a6393/a99fe21）后端零改动，本条收敛属 CI 配置变更批，不在任何在途批次内。**编号登记前重扫**：BF-270 全仓 grep 零命中空闲。
+
+### 一、问题与定性（P3·CI 基础设施）
+
+`.github/workflows/ci.yml:222` `backend-test` job `timeout-minutes: 45`，而该 job 内「核心 Service 层覆盖率专项检查（红线 90%）」步骤（:266-271）**串行跑 4 次全量 pytest**（assetmanagement / authusermanagement / usermanagement / unregisteredasset 四个 services 域各 `--cov-fail-under=90`）。2026-12-28 实证三连取消，时刻全部吻合 45 分钟上限：① run 52245187857（b1a6393）首跑 job 07:09:47→07:55:04 取消（45m17s），经拍板 `gh run rerun --failed` 重跑转 success（临界侥幸，4 次串行在 45 分钟边缘摆动）；② run 52288573063（a99fe21，纯文档回填 commit）首跑 11:50:09→12:35:27 取消（45m18s）、重跑 12:37:29→13:22:46 再取消（45m17s），两次均停摆于同一步骤。取消特征：步骤态 `cancelled` 非 `failure`（GitHub job 级 timeout 到点杀进程，非脚本红）；全仓 workflow grep `concurrency` 零命中排除并发取消；取消时刻无其他活跃 push run 顶替。**判定**：CI 配置与测试时长的既存冲突，与触发 commit 内容无关（a99fe21 纯文档 1 行不可能使测试变慢）。**连带面**：backend-test 取消 → 「CI 汇总」failure → CD Pipeline「校验 CI 结论与提交一致性」连带失败 → 「后端 - 变异测试」skipped。
+
+### 二、收敛预案（经用户拍板另案登记，本批不动）
+
+- 方案 A：`timeout-minutes: 45→60`（最小改动，但留边缘隐患——实测已见 45m17s 贴线）；
+- 方案 B：拆 job——4 次 pytest 拆为并行 matrix 或独立 coverage job（彻底解，改动面大）；
+- 方案 C：步骤内 4 域合并单次 pytest 多 `--cov` 路径（需验证 `--cov-fail-under` 对多路径的口径，可能改变红线语义，须先直证）；
+- 拍板后随批跑 `check_ci_orchestration.py` + 至少一次完整 CI Pipeline 绿实证（CT-7）。
+
+### 三、关联
+
+BF-263（:13426，本条来源批——CI 盯守中暴露）、BF-264（:13373，:13408 回填依据 run 52245187857 重跑 16/16 绿已结清，不受本条影响）、`.github/workflows/ci.yml:219-271`（backend-test job 与 90% 步骤本体）、CT-7（CI 权威）、CD Pipeline「校验 CI 结论与提交一致性」（连带失败面）。
+
+*登记人：AtomCode ｜ 状态：【待决策】，2026-12-28（收敛方案待拍板，BF-263 批不扩）*
