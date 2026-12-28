@@ -269,7 +269,7 @@ ContractCreateSerializer 接收：
 ```
 recordcode(只读), contract_code, contract_name, contract_type,
 contract_price, contract_supplier, contract_signing_date,
-contract_warranty_period, contract_settledment_status,
+contract_warranty_period（已废弃——运行时合同模型无此字段，BF-258）, contract_settledment_status,
 contract_settledment_price, contract_paid_count_number,
 contract_paid_price, contract_paid_record, is_active
 ```

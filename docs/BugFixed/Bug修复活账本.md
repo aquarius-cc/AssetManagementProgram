@@ -12664,6 +12664,8 @@ damaged_asset.save(update_fields=["approval_status", "approver", "updated_at"])
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-22*
 
+**源指针订正注记（20261221 收口批，历史正文不回写，以本注记为准）**：本条来源行 :12609 与关联行 :12642 两处「:54 交叉引用」现为报告 **:56**（:54 现为发现 2 fail_repair 证据行；指 `docs/Review/资产管理系统全仓审查报告20261221.md`）。
+
 ## BF-247【已关闭】trend 日期范围校验缺失/单边静默回退 + 4 处 isoformat() 输出 +00:00 时间契约收口（发现 2-1/2-2 + 发现 3/4-2）｜来源：20261222 审查发现 2-1/2-2（trend 校验）与发现 3/4-2（时间契约），批次 3 冻结计划执行
 
 ### 一、问题与定性
@@ -13185,6 +13187,8 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-26*
 
+**源指针订正注记（20261221 收口批，历史正文不回写，以本注记为准）**：本条标题与正文所引报告行号系登记时旧值，现值订正——发现 3-1 :86→**:88**、发现 3-2 :90→**:93**、第 5 类 5-7~5-9 汇总（5-8 所在）:156→**:165**（均指 `docs/Review/资产管理系统全仓审查报告20261221.md`）。另：3-1/3-2 已随本条关闭，同报告第 3 类发现 1-1 的重算收口见 BF-246。
+
 ---
 
 ## BF-259【已关闭】非信封端点登记缺口——B1 豁免表补登 + qr-code-image 纳入 NON_ENVELOPE_OPERATIONS（发现 1-2 声明面）｜来源：docs/Review/资产管理系统全仓审查报告20261221.md 第 5 类发现 1-2（:150）
@@ -13215,6 +13219,8 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 **残余**：零运行时行为变更（仅声明面与名单）；qr-code-image 响应形态为对外契约不得单方变更。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-26*
+
+**源指针订正注记（20261221 收口批，历史正文不回写，以本注记为准）**：本条标题所引报告行号系登记时旧值，现值订正——第 5 类发现 1-2 :150→**:158**（指 `docs/Review/资产管理系统全仓审查报告20261221.md`）。
 
 ---
 
@@ -13249,6 +13255,8 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 **残余**：6-7 分页跨端改造登记 §1.3 待批（响应结构变更 + 前端 `DepartmentEmployeeList.vue:333-346` 根部门聚合重构 + 移出 `ENVELOPE_NO_BODY_OPERATIONS:74` 补 schema）；软删 in_progress 占用唯一槽位为有意边界（IntegrityError 兜底）。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-26*
+
+**源指针订正注记（20261221 收口批，历史正文不回写，以本注记为准）**：本条标题所引报告行号系登记时旧值，现值订正——第 6 类发现 1 :164→**:174**、发现 3 :168→**:179**、发现 5 :172→**:184**、发现 7 :176→**:189**（6-7 处置行 **:190**，均指 `docs/Review/资产管理系统全仓审查报告20261221.md`）。残余互链：6-7 分页跨端改造已另立独立条目 **BF-265**（本注记仅引报告行号，不写账本行号）。
 
 ---
 
@@ -13296,6 +13304,8 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 **残余**：audit_adapter `record_code`/`after_data` 库内 PII 口径待拍板（BF-182/M-22 角色剔除思路，涉及审计追溯关联键，本批仅日志面/description 掩码，不动库值）；5-x error_code 单分支与 400 语义重载为有意设计不修（BF-234/G-4）；**1-4 request.ts 字面分支经直读核验为 DRF 占位文案结构判别器（有意设计，加注释澄清不改逻辑，详见 §二第 4 步落地记录落点 7）**；7-3 本体 exc_info 剥离维持（仅加受控帧摘要，A5/OC-3 硬防线保留）；4-1 maintenance 先截后滤为结构防御改造（等价性既有锁定，非行为缺陷修复）。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-26*
+
+**源指针订正注记（20261221 收口批，历史正文不回写，以本注记为准）**：本条标题与正文所引报告行号系登记时旧值，现值订正——第 5 类 5-7~5-9 汇总 :156→**:165**、第 7 类发现 5 :192→**:207**、第 7 类发现 3 :188→**:202**（均指 `docs/Review/资产管理系统全仓审查报告20261221.md`）。残余互链：`record_code`/`after_data` 库内 PII 已另立独立条目 **BF-266**；7-3 栈帧/Sentry DSN 已另立独立条目 **BF-267**（本注记仅引报告行号，不写账本行号）。
 
 ---
 
@@ -13435,5 +13445,78 @@ BF-264 将 mark_read 端点基线声明订正为 data 空 object 后，前端两
 ### 三、关联
 
 BF-264（本条来源批，后端声明面已收口）、BF-262（`UnreadCountResponse`/`MarkAllReadResponse` 同文件订正先例）、`vue-assetmanagement/src/api/request.ts` unwrapResponse（剥信封机制）；OS-5（文档==运行时双向红线的下游面）。
+
+*登记人：AtomCode ｜ 状态：【待决策】，2026-12-27（收敛待拍板）*
+
+---
+
+## BF-265【待决策】6-7 部门员工分页跨端改造——响应结构变更 + 前端根部门聚合重构 + 移出 ENVELOPE_NO_BODY_OPERATIONS 补 schema｜来源：BF-260 残余段（§1.3 响应结构红线）
+
+> **登记口径**：BF-260 本批已落地 `MAX_DEPARTMENT_EMPLOYEES = 500` 上限兜底 + 超限 400 `DEPARTMENT_EMPLOYEES_EXCEEDED`（`department_view.py:39-41,171-174`），立即切断 OOM 面；本条为分页跨端改造独立立项——响应结构变更触发 §1.3，不在任何在途批次内。编号登记前重扫：BF-265 空闲（全仓 grep 零命中）。
+
+### 一、问题与定性（P3·跨端契约）
+
+BF-260 6-7 残余：部门员工 action 当前全量返回（上限 500 兜底），无分页。跨端改造涉及三处：① 后端响应结构变更（§1.3 红线，需用户拍板）；② 前端 `DepartmentEmployeeList.vue:333-346` 根部门并发聚合去重重构（当前 `mapWithConcurrency` + `employee_jobcode` 去重，改分页后需适配）；③ 移出 `ENVELOPE_NO_BODY_OPERATIONS:74` 并补 schema（`@extend_schema` 参数声明 + 基线重导）。
+
+### 二、收敛预案（待拍板，不在任何在途批次内）
+
+- 拍板 §1.3 响应结构变更口径（分页参数 + 响应载荷形态）；
+- 后端 `department_view.py` employees action 接入分页（复用既有 `PaginatedViewSet` 或手写 `page`/`page_size` 参数解析）；
+- 前端 `DepartmentEmployeeList.vue` 根部门聚合逻辑适配分页（子部门并发查询 → 分页参数透传 + 结果合并策略拍板）；
+- `core/envelope_schema.py` `ENVELOPE_NO_BODY_OPERATIONS` 名单移除该 operationId（74→73 或按字母序定位）；
+- `@extend_schema(parameters=...)` 补声明 + `api-schema-baseline.json` 重导 + `generate_api_field_reference.py --check` 同步；
+- 随批跑 `pytest --cov` / `ruff` / `mypy --strict` / `spectacular` 零漂移核验（后端）+ `type-check` / `lint:ci`（前端）。
+
+### 三、关联
+
+BF-260（本条来源批，上限兜底已落地）、§1.3（响应结构红线）、`ENVELOPE_NO_BODY_OPERATIONS`（D-17 名单机制）、`DepartmentEmployeeList.vue:333-346`（前端聚合现状）、DR-1（单源派生）、OS-6（schema diff 边界）。
+
+*登记人：AtomCode ｜ 状态：【待决策】，2026-12-27（收敛待拍板）*
+
+---
+
+## BF-266【待决策】audit_adapter 库内 record_code/after_data PII 口径——角色剔除思路（BF-182/M-22 先例，默认不动库值）｜来源：BF-261 残余段（日志面掩码已落地，库内 PII 残余）
+
+> **登记口径**：BF-261 本批已落地日志面/description 掩码（`core/pii.py` 单源，`throttles.py`/`mixins.py`/`audit_adapter.py` 接入），库内 `record_code`/`after_data` 仍存原始 `auth_username`+email——本条为库内 PII 口径独立立项，涉及审计追溯关联键，默认不动库值。编号登记前重扫：BF-266 空闲（全仓 grep 零命中）。
+
+### 一、问题与定性（P3·数据治理）
+
+BF-261 7-5 残余：`audit_adapter.py` 写入 `OperationLog` 的 `record_code`（关联键，如 `employee_jobcode`）与 `after_data`（JSON 快照，含 `auth_username`/email 明文）库内未脱敏。日志面已掩码（`mask_login_identifier`/`mask_email`，手机号前3后4 口径 DR-4），但库内原始值仍存——读侧序列化器若未按角色剔除（BF-182/M-22 思路），非 `system_admin` 角色可经 API 读到明文。
+
+### 二、收敛预案（待拍板，不在任何在途批次内）
+
+- 拍板口径：① 写侧脱敏（`audit_adapter.py` 写入前掩码，审计追溯关联键断裂风险）vs ② 读侧角色剔除（序列化器按角色剔字段，BF-182/M-22 先例，库值不变）vs ③ 混合（关联键保留、快照字段读侧掩码）；
+- 若选读侧剔除：`OperationLogSerializer` 按角色剔 `after_data` 内 PII 键（`auth_username`/email），CT-4 用例覆盖非 `system_admin` 角色不可读；
+- 若选写侧脱敏：`audit_adapter.py:26,45,62` 接入 `core/pii.py`（与日志面同口径），但 `record_code` 关联键需拍板是否保留原值（否则审计追溯断链）；
+- 随批跑 `pytest --cov` / `ruff` / `mypy --strict`（后端）；
+- G-11 纪律：本条目主题词与待定措辞不同行共存，不触发滞留指针拦截。
+
+### 三、关联
+
+BF-261（本条来源批，日志面掩码已落地）、BF-182/M-22（角色剔除先例）、`core/pii.py`（单源掩码机制）、`audit_adapter.py:26,45,62`（写入点）、BF-254（单价不入登记表裁定，本条不触）、DR-4（脱敏口径单源）、CT-4（先红后绿）。
+
+*登记人：AtomCode ｜ 状态：【待决策】，2026-12-27（收敛待拍板）*
+
+---
+
+## BF-267【待决策】7-3 部署侧 Sentry DSN 就绪核验 + LOG_STACK_FRAMES 保持 default-deny｜来源：BF-261 残余段（受控栈帧摘要已落地，部署侧核验独立立项）
+
+> **登记口径**：BF-261 7-3 本批已落地受控栈帧摘要（`traceback.extract_tb` 帧列表，仅相对路径/行号/函数名，`LOG_STACK_FRAMES = config(..., default=False, cast=bool)` AR-4 default-deny）；本条为部署侧 Sentry DSN 就绪核验与 `LOG_STACK_FRAMES` 生产默认值拍板独立立项。编号登记前重扫：BF-267 空闲（全仓 grep 零命中）。
+
+### 一、问题与定性（P3·运维配置）
+
+BF-261 7-3 残余：`config/settings/base.py:71` `LOG_STACK_FRAMES = config(..., default=False, cast=bool)` 为开发/测试默认值（default-deny）；生产环境完整堆栈仍走 Sentry（`production.py` SENTRY_DSN 按需启用）。当前部署侧 Sentry DSN 是否就绪未核验——若 DSN 未配置且 `LOG_STACK_FRAMES=False`，生产异常堆栈完全不可查（`exception_handler.py:102-105` 去 `exc_info`，A5/OC-3 硬防线保留）。
+
+### 二、收敛预案（待拍板，不在任何在途批次内）
+
+- 拍板生产 `LOG_STACK_FRAMES` 默认值：① 保持 `False`（Sentry 唯一出口，DSN 必须就绪）vs ② 生产 settings 层显式 `True`（受控帧摘要落日志，`_EXTRA_WHITELIST` 已加 `stack_frames` 键，无源码行/局部变量/str(exc)）；
+- 部署侧核验 Sentry DSN：`production.py` `SENTRY_DSN = config("SENTRY_DSN", default=None)` 环境变量是否配置、Sentry 项目是否可达；
+- 若拍板 `LOG_STACK_FRAMES=True`：`production.py` settings 层显式覆盖（不改 `base.py` 默认值，AR-4 纪律），随批跑 `manage.py check` + `pytest` 回归；
+- 若保持 `False`：部署手册明确「Sentry DSN 必须就绪，否则生产堆栈不可查」运维红线；
+- G-11 纪律：本条目不涉 G-11 主题词，不触拦截词。
+
+### 三、关联
+
+BF-261（本条来源批，受控栈帧摘要已落地）、`config/settings/base.py:71`（LOG_STACK_FRAMES 定义）、`config/settings/production.py`（SENTRY_DSN 配置点）、`core/exception_handler.py:102-105`（A5/OC-3 硬防线）、AR-4（配置开关 default-deny）、CT-7（CI 权威）。
 
 *登记人：AtomCode ｜ 状态：【待决策】，2026-12-27（收敛待拍板）*
