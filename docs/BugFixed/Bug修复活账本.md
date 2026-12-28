@@ -13520,3 +13520,45 @@ BF-261 7-3 残余：`config/settings/base.py:71` `LOG_STACK_FRAMES = config(...,
 BF-261（本条来源批，受控栈帧摘要已落地）、`config/settings/base.py:71`（LOG_STACK_FRAMES 定义）、`config/settings/production.py`（SENTRY_DSN 配置点）、`core/exception_handler.py:102-105`（A5/OC-3 硬防线）、AR-4（配置开关 default-deny）、CT-7（CI 权威）。
 
 *登记人：AtomCode ｜ 状态：【待决策】，2026-12-27（收敛待拍板）*
+
+---
+
+## BF-268【进行中】导出「当前筛选结果」前端取参键单源收口——searchParamName 机制 + 对称护栏 + 文案订正｜来源：BF-255（:13075）/ BF-262（:13312）派生（BF-262 落地批的前端取参键单源收口）
+
+> **登记口径**：本条为 **BF-262 方案 B 落地批的前端取参键单源收口**——纯前端键名单源（`searchParamName` 机制）+ 对称护栏（前端行为级断言 + 后端 HTTP 等值用例）+ 文案订正（9 处「导出全部」→「导出全部（当前筛选条件）」）；零后端运行时改动、零迁移、零基线漂移。**编号登记前重扫**：活账本最新 BF-267（:13502【待决策】），BF-268 空闲（活账本内 grep 零命中；代码内仅本批新增注释引用）。G-11 纪律：本条目主题词与待定措辞不同行共存，不触拦截词。
+
+### 一、问题与定性（P0·前端取参键错位）
+
+**缺陷链**（BF-262 落地后残余）：
+- 列表搜索由 `useSmartListConfig.ts:119` 与 `DamagedAssetDetails.vue:254` 发送 `?search=`（后端 DRF SearchFilter 只认 `search`）；
+- 导出取参单源 `getCurrentFilterParams()`（`usePaginationSearch.ts:155-162`）在关键词态**硬编码 `{ keyword: ... }`**；
+- 经 `useAssetLifecycleActions.ts:114` 及 8 个 details 组件透传后，`keyword` 被后端静默忽略 → **搜索后点「导出」仍导出全量（或 pending 全量）**；
+- 后端 `test_export_filter_scope.py:307-321` 只测 `?search=`、前端 `usePaginationSearch.spec.ts:448-493` 只断言 `keyword`，两侧各自绿、端到端漏检。
+
+**12 端点键对照**（列表搜索键 / 导出取参键 / 后端消费键）：
+- **P0 同向（9 个）**：Damaged、Recycle、Waste、Repair、HardDiskSN、Unregistered、Broken、Lost、Found——列表 `search` ✅、导出 `keyword` ❌ → 搜索后导出全量/pending 全量；
+- **P0 反向（1 个）**：OutAsset——列表 `search` 被忽略（`get_queryset:110` 只读 `keyword`）、导出 `keyword` 生效 → 列表全量而导出筛选；
+- **双侧无搜索能力（1 个）**：Contract——SearchFilter 无 `search_fields`，列表与导出关键词都无效（导出==列表，非导出缺陷，P1 登记）；
+- **对称正常（1 个）**：Asset 平铺——列表/导出均 `keyword`（`useAssetListConfig.ts:167` → `asset_view.py:151`）。
+
+### 二、实施清单（7 步，已完成 1-4，进行中 5，待 6-7）
+
+1. **闭合中间态（3 文件）**：`useSmartListConfig.ts` :67 解构补默认 `searchParamName = 'search'` + 产出 config 透传 + :122 改计算键 `{ [searchParamName]: keyword, ... }`；`useAssetListConfig.ts` 与 `OutAssetDetails.vue:196` 显式 `searchParamName: 'keyword'`；`usePaginationSearch.ts:61` 注释 BF-263→BF-268（撞号订正，BF-263 已被 mark_read 类型漂移立案占用 :13426）。
+2. **前端测试先红后绿**：`usePaginationSearch.spec.ts:466-473` 参数化翻转（默认 `search` / 显式 `keyword` 两例）；`useSmartListConfig.spec.ts` 增行为级对称断言（消费真实 config 经 `usePaginationSearch` 行为链，断言 `store.getList` 实收键 == `getCurrentFilterParams()` 产出键，期望侧写字面量契约键、观察侧取行为产出键，禁 `config.searchParamName` 同义反复）。
+3. **后端测试-only（2 文件）**：`test_export_filter_scope.py` 误键反例 `?keyword=NO-SUCH-NAME-XYZ` → 导出 == 无参 pending 全集且非空（与 :320 `search=` 镜像双向锁死）；`test_p2_04_export_endpoints.py` `_export_column_by_header` 增可选 `query=""` + Damaged HTTP 精确等值用例（`SuperUserFactory` 绕过部门隔离、`list results` 的 `asset_recordcode` 经 `Asset.objects.filter(recordcode__in=...)` 映射 `asset_code`、与 xlsx「资产编码」列表头定位集合等值 + `X-Export-Total-Count == len(results)`）。
+4. **文案 9 处**：`cancelButtonText: '导出全部'` → 「导出全部（当前筛选条件）」（AssetContent:496、AuditLog:228、Contract:324、Damaged:397、HardDiskSN:360、OutAsset:340、Recycle:323、Unregistered:354、Waste:202，行号已逐一核实，仓内无文案断言）。
+5. **活账本登记（本条）**：BF-268 编号 + 实施清单 + P1 三项残余段（见 §三）。
+6. **门禁矩阵**：前端 `npm run test:coverage` + `type-check` + `lint:ci` + `format:check`；后端导出域 pytest + `ruff check . --select C90 --config lint.mccabe.max-complexity=10` + `ruff format --check` + `generate_api_field_reference.py --check` + `manage.py check`；CT-7 工具链复核。
+7. **提交**：vue 子模块（步骤 1/2/4 文件 + 注释订正）→ 后端子模块（仅两测试文件）→ 父仓（活账本 + 双指针 bump）；显式路径 add 与 commit 分开独立调用；排除 GuideDocumentation/*.md、未跟踪 e2e/、父仓 5 个无关文档；git 写 index 被守卫拒绝即停止报告不绕行（BF-254 先例）。
+
+### 三、残余段（P1 登记，不在本批修复）
+
+1. **Contract 补 `search_fields`**：`contract_view.py:102` 声明 SearchFilter 却无 `search_fields`，列表与导出关键词均无效（导出==列表，非导出缺陷）；修复属新增搜索能力且触发基线三源同步义务（`api-schema-baseline.json` 重导 + `docs/api_field_annotations.json` + `generate_api_field_reference.py --check`，BF-249 义务）→ **另案**。
+2. **平铺 `asset_contract`→导出 `contract_code` 缺口**：`combine_search_params.py:24-32` `FIELD_FILTER_KEYS` 含 `asset_contract`（模糊匹配），导出端 `AssetGroupQuerySerializer` 仅声明 `contract_code`（精确）——平铺组合搜索按合同编码模糊筛选时导出漏该条件；与 3 键 vs 10 键超集一并沿用 BF-262 §四登记口径 → **另案**。
+3. **规格 09 §2.3 异步/同步分歧**：≤5000 异步 vs 10000 同步流式独立分歧 → **另案**，不混入本批。
+
+### 四、关联
+
+BF-255（:13075，需求裁决登记，方案 B 拍板来源）、BF-262（:13312，落地批，12 端点 filter 化）、BF-263（:13426，mark_read 类型漂移立案，撞号订正对照）、`usePaginationSearch.ts:60-65/167-174`（searchParamName 机制）、`useSmartListConfig.ts:45-46/67/122`（工厂单源）、`OutAssetDetails.vue:196-201`（显式 keyword）、`test_export_filter_scope.py:370-394`（误键反例）、`test_p2_04_export_endpoints.py:75-95/226-290`（HTTP 等值用例）、DR-1（键名单源）、CT-4（先红后绿）、G-11（文档纪律护栏）。
+
+*登记人：AtomCode ｜ 状态：【进行中】，2026-12-28（门禁待跑，收尾提交后按 BF-251 先例翻牌【已关闭】）*
