@@ -262,13 +262,24 @@ jobs:
       - name: 门禁工具链版本（CT-7）
         run: |
           python -m pytest --version
-          pip show pytest pytest-cov | grep -E '^(Name|Version)' | tee -a "$GITHUB_STEP_SUMMARY"
+          pip show pytest pytest-cov coverage | grep -E '^(Name|Version)' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 核心 Service 层覆盖率专项检查（红线 90%）
+        # 【BF-270，2026-12-29】原 4 条 pytest --cov=apps.X.services 各跑全量（共 5 次
+        # 全量 pytest × 8.5–11 分钟）必击穿 timeout-minutes: 45，三次确定性取消实证。
+        # 现复用上方整体 80% 步骤生成的 .coverage，4 条 coverage report 只读数据分域
+        # 判 90%（秒级）。双通配：services* 命中 services.py 单文件，services*/* 命中
+        # services/ 包内文件（coverage fnmatch 的 * 不跨 /）。各条独立 --fail-under，
+        # 不合并口径（pytest-cov --fail-under 只对 TOTAL 生效，单域跌破会被补平）。
         run: |
-          pytest --cov=apps.assetmanagement.services --cov-fail-under=90 -v
-          pytest --cov=apps.authusermanagement.services --cov-fail-under=90 -v
-          pytest --cov=apps.usermanagement.services --cov-fail-under=90 -v
-          pytest --cov=apps.unregisteredasset.services --cov-fail-under=90 -v
+          set -euo pipefail
+          echo "### assetmanagement" >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --include="*/apps/assetmanagement/services*,*/apps/assetmanagement/services*/*" --fail-under=90 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "### authusermanagement" >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --include="*/apps/authusermanagement/services*,*/apps/authusermanagement/services*/*" --fail-under=90 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "### usermanagement" >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --include="*/apps/usermanagement/services*,*/apps/usermanagement/services*/*" --fail-under=90 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "### unregisteredasset" >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --include="*/apps/unregisteredasset/services*,*/apps/unregisteredasset/services*/*" --fail-under=90 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 上传覆盖率报告
         if: always()
         uses: actions/upload-artifact@v4

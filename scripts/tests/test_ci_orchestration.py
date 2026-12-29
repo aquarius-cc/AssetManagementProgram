@@ -380,16 +380,25 @@ def test_real_repo_workflows_green(capsys):
 
 
 # 断言七（M-21）：覆盖率门禁固化点九项
+# 【BF-270，2026-12-29】CI 侧核心 Service 专项已从 4 次全量 pytest 改为单次全量
+# 生成 .coverage + 4 条 python -m coverage report 分域判定（双通配 services* 与
+# services*/* 兼容 services/ 包与 services.py 单文件两种形态；* 不跨 / 故须双段）。
 COVERAGE_CI_FORM = """name: CI Pipeline
 jobs:
   backend-test:
     steps:
       - run: pip install -r requirements/dev.txt
       - run: pytest --cov=. --cov-fail-under=80
-      - run: pytest --cov=apps.assetmanagement.services --cov-fail-under=90 -v
-      - run: pytest --cov=apps.authusermanagement.services --cov-fail-under=90 -v
-      - run: pytest --cov=apps.usermanagement.services --cov-fail-under=90 -v
-      - run: pytest --cov=apps.unregisteredasset.services --cov-fail-under=90 -v
+      - run: |
+          set -euo pipefail
+          echo "### assetmanagement" >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --include="*/apps/assetmanagement/services*,*/apps/assetmanagement/services*/*" --fail-under=90 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "### authusermanagement" >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --include="*/apps/authusermanagement/services*,*/apps/authusermanagement/services*/*" --fail-under=90 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "### usermanagement" >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --include="*/apps/usermanagement/services*,*/apps/usermanagement/services*/*" --fail-under=90 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "### unregisteredasset" >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --include="*/apps/unregisteredasset/services*,*/apps/unregisteredasset/services*/*" --fail-under=90 | tee -a "$GITHUB_STEP_SUMMARY"
       - run: tail -n 25 pytest-coverage.log >> "$GITHUB_STEP_SUMMARY"
   frontend-test:
     steps:
@@ -398,10 +407,10 @@ jobs:
 """
 
 SERVICE_LINES = [
-    "apps.assetmanagement.services --cov-fail-under=90",
-    "apps.authusermanagement.services --cov-fail-under=90",
-    "apps.usermanagement.services --cov-fail-under=90",
-    "apps.unregisteredasset.services --cov-fail-under=90",
+    'python -m coverage report --include="*/apps/assetmanagement/services*,*/apps/assetmanagement/services*/*" --fail-under=90',
+    'python -m coverage report --include="*/apps/authusermanagement/services*,*/apps/authusermanagement/services*/*" --fail-under=90',
+    'python -m coverage report --include="*/apps/usermanagement/services*,*/apps/usermanagement/services*/*" --fail-under=90',
+    'python -m coverage report --include="*/apps/unregisteredasset/services*,*/apps/unregisteredasset/services*/*" --fail-under=90',
 ]
 
 
@@ -428,3 +437,17 @@ def test_real_repo_coverage_gate_green():
     """真仓正样本（M-21 Step 1 落地后状态）：ci.yml 九项固化点齐备。"""
     root = Path(guard.__file__).resolve().parent.parent
     assert guard.audit_coverage_gate(root / ".github" / "workflows" / "ci.yml") == []
+
+
+def test_real_repo_service_report_form_static_green():
+    """BF-270 静态断言（26→27）：真仓 ci.yml 四域各有且仅有一条双通配 coverage
+    report 行（--include 双段 + --fail-under=90），且旧 pytest --cov=apps.X.services
+    全量重跑写法不存在（防回潮）。运行时单域独立判红证明归验证矩阵（99.9 破坏性
+    直证），本用例仅锁静态文本形态。"""
+    root = Path(guard.__file__).resolve().parent.parent
+    text = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for line in SERVICE_LINES:
+        assert text.count(line) == 1, f"双通配 report 行应恰有 1 条：{line[:60]}…（实为 {text.count(line)}）"
+    for old in ("pytest --cov=apps.assetmanagement.services", "pytest --cov=apps.authusermanagement.services",
+                "pytest --cov=apps.usermanagement.services", "pytest --cov=apps.unregisteredasset.services"):
+        assert old not in text, f"旧全量重跑写法回潮：{old}"

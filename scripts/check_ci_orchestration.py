@@ -26,8 +26,10 @@ push 面唯一依赖 ci.yml:backend-lint——自测 step 文本、6 个护栏�
 断言六（变更面 env 安全，BF-183 首跑 42432138344）：迁移变更面 GITHUB_ENV
 写入必须走 heredoc 形式（多行兼容、空值必定义变量），读取必须走 set -u 安全形式。
 断言七（覆盖率门禁固化点，M-21）：ci.yml 的覆盖率门禁九项固化点必须在场
-（后端整体 80 / 四个 Service 各 90 / 前端分层阈值 / CT-7 声明版本两处 /
-覆盖率数字证据），删除任一 step 或 Service 专项缩水即判红，防门禁静默稀释。
+（后端整体 80 / 四个 Service 分域 report 各 90（BF-270 起为 python -m coverage
+report 双通配整行锚，复用整体步骤 .coverage 分域判定）/ 前端分层阈值 / CT-7
+声明版本两处 / 覆盖率数字证据），删除任一 step 或 Service 专项缩水即判红，
+防门禁静默稀释。
 断言八（CI 汇总作业名一致，BF-169）：ci.yml 的 ci-summary job name 必须等于
 gate_recheck.CI_SUMMARY_CHECK_NAME——改名后 check-runs API 按名匹配静默缺失
 （fail-open 盲区回潮）。块内锚定解析 + 成对引号校验（防注释同字串假绿）。
@@ -91,12 +93,17 @@ GUARD_REAL_REPO_ANCHORS = (
 MIG_ENV_HEREDOC_MARKER = "MIGRATION_FILES<<MIG_DELIM"
 MIG_SETU_SAFE_MARKER = "${MIGRATION_FILES-}"
 # 断言七（M-21）：覆盖率门禁固化点九项，删除任一命令即判红
+# 【BF-270，2026-12-29】四条 Service 专项 marker 由 pytest --cov=apps.X.services
+# （各跑全量）换为 python -m coverage report 双通配整行锚（路径 + 90 红线一起锁，
+# 杜绝只留路径不带阈值的假锚）。双通配：services* 命中 services.py 单文件，
+# services*/* 命中 services/ 包内文件（coverage fnmatch 的 * 不跨 /）。四段路径
+# 互不为子串，per-domain「删任一域即判红」粒度保留。
 COVERAGE_GATE_MARKERS = (
     ("pytest --cov=. --cov-fail-under=80", "后端整体 80"),
-    ("apps.assetmanagement.services --cov-fail-under=90", "Service 专项 assetmanagement"),
-    ("apps.authusermanagement.services --cov-fail-under=90", "Service 专项 authusermanagement"),
-    ("apps.usermanagement.services --cov-fail-under=90", "Service 专项 usermanagement"),
-    ("apps.unregisteredasset.services --cov-fail-under=90", "Service 专项 unregisteredasset"),
+    ('python -m coverage report --include="*/apps/assetmanagement/services*,*/apps/assetmanagement/services*/*" --fail-under=90', "Service 专项 assetmanagement"),
+    ('python -m coverage report --include="*/apps/authusermanagement/services*,*/apps/authusermanagement/services*/*" --fail-under=90', "Service 专项 authusermanagement"),
+    ('python -m coverage report --include="*/apps/usermanagement/services*,*/apps/usermanagement/services*/*" --fail-under=90', "Service 专项 usermanagement"),
+    ('python -m coverage report --include="*/apps/unregisteredasset/services*,*/apps/unregisteredasset/services*/*" --fail-under=90', "Service 专项 unregisteredasset"),
     ("npm run test:coverage", "前端分层阈值"),
     ("pip install -r requirements/dev.txt", "CT-7 后端声明版本"),
     ("npm ci", "CT-7 前端 lock 钉版"),
@@ -444,7 +451,7 @@ def main(argv=None):
         print("→ 双名单生效性：门禁回查 step 必须走 scripts/gate_recheck.py（M-01）。")
         print("→ push 面三点：ci.yml 自测 step + 6 真仓绿锚 + BR-4/BR-6/软删写集直跑文本（S-1/P-3）。")
         print("→ 变更面 env 安全：GITHUB_ENV heredoc 写入 + ③/④ set -u 安全读取（42432138344 首跑红直证）。")
-        print("→ 覆盖率门禁固化点九项：后端整体 80 / 四 Service 各 90 / 前端分层 / CT-7 双取数 / SUMMARY 证据（M-21）。")
+        print("→ 覆盖率门禁固化点九项：后端整体 80 / 四 Service 分域 report 各 90（BF-270 双通配整行锚）/ 前端分层 / CT-7 双取数 / SUMMARY 证据（M-21）。")
         return 1
     print("[PASS] CI 编排护栏全绿：needs 覆盖 / CD 监听名 / security-summary 窄断言 / 迁移触发形态 / 双名单生效性 / push 面三点 / 变更面 env 安全 / 覆盖率门禁固化点九项 / CI 汇总作业名一致 / job 级 timeout 声明")
     return 0

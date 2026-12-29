@@ -13616,7 +13616,7 @@ C-2（complete-patterns :880-894，前端收口批与另案出处）、BF-264（
 
 ---
 
-## BF-270【待决策】CI backend-test job 45 分钟 timeout 与 4 次串行 pytest 时长冲突——确定性取消致 CI 汇总/CD 连带失败｜来源：BF-263 收口批 CI 盯守实证（run 52245187857 首跑 + run 52288573063 两轮均取消）
+## BF-270【已关闭】CI backend-test job 45 分钟 timeout 与 4 次串行 pytest 时长冲突——确定性取消致 CI 汇总/CD 连带失败｜来源：BF-263 收口批 CI 盯守实证（run 52245187857 首跑 + run 52288573063 两轮均取消）
 
 > **登记口径**：CI 配置缺陷立案（非本批引入、非代码红）；BF-263 收口批（b1a6393/a99fe21）后端零改动，本条收敛属 CI 配置变更批，不在任何在途批次内。**编号登记前重扫**：BF-270 全仓 grep 零命中空闲。
 
@@ -13624,18 +13624,25 @@ C-2（complete-patterns :880-894，前端收口批与另案出处）、BF-264（
 
 `.github/workflows/ci.yml:222` `backend-test` job `timeout-minutes: 45`，而该 job 内「核心 Service 层覆盖率专项检查（红线 90%）」步骤（:266-271）**串行跑 4 次全量 pytest**（assetmanagement / authusermanagement / usermanagement / unregisteredasset 四个 services 域各 `--cov-fail-under=90`）。2026-12-28 实证三连取消，时刻全部吻合 45 分钟上限：① run 52245187857（b1a6393）首跑 job 07:09:47→07:55:04 取消（45m17s），经拍板 `gh run rerun --failed` 重跑转 success（临界侥幸，4 次串行在 45 分钟边缘摆动）；② run 52288573063（a99fe21，纯文档回填 commit）首跑 11:50:09→12:35:27 取消（45m18s）、重跑 12:37:29→13:22:46 再取消（45m17s），两次均停摆于同一步骤。取消特征：步骤态 `cancelled` 非 `failure`（GitHub job 级 timeout 到点杀进程，非脚本红）；全仓 workflow grep `concurrency` 零命中排除并发取消；取消时刻无其他活跃 push run 顶替。**判定**：CI 配置与测试时长的既存冲突，与触发 commit 内容无关（a99fe21 纯文档 1 行不可能使测试变慢）。**连带面**：backend-test 取消 → 「CI 汇总」failure → CD Pipeline「校验 CI 结论与提交一致性」连带失败 → 「后端 - 变异测试」skipped。
 
-### 二、收敛预案（经用户拍板另案登记，本批不动）
+### 二、收敛方案与拍板（2026-12-29 用户拍板方案 C 正确形态）
 
-- 方案 A：`timeout-minutes: 45→60`（最小改动，但留边缘隐患——实测已见 45m17s 贴线）；
-- 方案 B：拆 job——4 次 pytest 拆为并行 matrix 或独立 coverage job（彻底解，改动面大）；
-- 方案 C：步骤内 4 域合并单次 pytest 多 `--cov` 路径（需验证 `--cov-fail-under` 对多路径的口径，可能改变红线语义，须先直证）；
-- 拍板后随批跑 `check_ci_orchestration.py` + 至少一次完整 CI Pipeline 绿实证（CT-7）。
+预案三案（A：timeout 45→60 仅买 15 分钟余量；B：拆 matrix job 改动面大；C：合并单次 pytest）经拍板取 **方案 C 的正确形态**：保留 1 次全量 pytest 生成 `.coverage`（ci.yml:257-261 整体 80% 步骤原样不动），4 条 `python -m coverage report` 只读数据分域判 90%（秒级）。**禁止合并口径**——`pytest-cov --cov-fail-under` 只对合并 TOTAL 生效，单域跌破会被其他域补平，属门禁稀释；4 条 report 各自独立 `--fail-under=90`。`timeout-minutes: 45` 保留（断言九只要求 job 级声明存在，不锁数值；实际降至约 12–15 分钟）。
+
+**落地前实证订正两处**：① coverage 7.15.0 实测 `*` 不跨 `/`——`*/apps/<domain>/services*` 对包目录形态返回 No data to report（exit 1，只匹配 `services.py`/`services_*` 文件名），故采用**双通配** `*/apps/<domain>/services*,*/apps/<domain>/services*/*`（第一段命中 `services.py` 单文件，第二段命中 `services/` 包内文件；assetmanagement/usermanagement 为包目录、authusermanagement/unregisteredasset 为单文件，glob 实证无同名前缀干扰）；② coverage 成为直接门禁工具 → `requirements/dev.txt` 显式钉版 `coverage==7.15.0`（与 test.txt 对齐），CI 与本地统一 `python -m coverage` 调用，CT-7 步骤 `pip show pytest pytest-cov coverage` 三工具留证。
 
 ### 三、关联
 
-BF-263（:13426，本条来源批——CI 盯守中暴露）、BF-264（:13373，:13408 回填依据 run 52245187857 重跑 16/16 绿已结清，不受本条影响）、`.github/workflows/ci.yml:219-271`（backend-test job 与 90% 步骤本体）、CT-7（CI 权威）、CD Pipeline「校验 CI 结论与提交一致性」（连带失败面）。
+BF-263（:13426，本条来源批——CI 盯守中暴露）、BF-264（:13373，:13408 回填依据 run 52245187857 重跑 16/16 绿已结清，不受本条影响）、`.github/workflows/ci.yml:219-277`（backend-test job 与 90% 步骤本体，本批改动面 :262-279）、`scripts/check_ci_orchestration.py` 断言七（M-21 覆盖率门禁固化点九项，本批 marker 同步）、CT-7（CI 权威 + 声明版本复核）、CD Pipeline「校验 CI 结论与提交一致性」（连带失败面）。
 
-*登记人：AtomCode ｜ 状态：【待决策】，2026-12-28（收敛方案待拍板，BF-263 批不扩）*
+### 四、实施与验证记录（2026-12-29，方案 C 正确形态落地）
+
+**改动清单（6 文件，同一 commit）**：① `.github/workflows/ci.yml`——:265 CT-7 步骤 `pip show pytest pytest-cov coverage` 三工具留证 + :266-279 核心 Service 专项步骤重写为 4 条 `python -m coverage report --include="*/apps/<domain>/services*,*/apps/<domain>/services*/*" --fail-under=90`（`set -euo pipefail` + echo 域分隔 + tee STEP_SUMMARY；复用 :257-261 全量步骤 `.coverage`）；② `asset_management_backend/requirements/dev.txt`——`coverage==7.15.0` 显式钉版；③ `scripts/check_ci_orchestration.py`——断言七四条 Service marker 换为与 ci.yml 逐字一致的双通配整行锚（路径+90 红线一起锁），docstring/main 措辞同步；④ `scripts/tests/test_ci_orchestration.py`——夹具 COVERAGE_CI_FORM/SERVICE_LINES 同步 + 新增静态用例 `test_real_repo_service_report_form_static_green`（四域各恰一条双通配 report 行 + 旧 `pytest --cov=apps.X.services` 写法零回潮），26→27 用例；⑤ 本活账本 BF-270 条翻牌回填；⑥ `AGENTS.md` v3.9.4→v3.9.5 §10 登记。**不动面**：:222 `timeout-minutes: 45`、:257-261 整体 80% 步骤、:272-277 artifact 上传、needs/ci-summary/ci-cd.yml 结构、AGENTS.md §1.4 与 backend-testing-rules.md 本地清单（本地口径 `pytest --cov=apps.X.services --cov-fail-under=90` 仍有效——本地与 CI 从此两套表述并存）。
+
+**验证矩阵（CT-7，先红后绿）**：① 先红——新静态用例在 ci.yml 未改时失败（AttributeError 直证）；② 改码后 `python scripts/check_ci_orchestration.py` → `[PASS]`（九项固化点新锚齐全 + 其余八断言不回归）+ `python -m pytest scripts/tests -q` → **312 passed**（含新静态用例）；③ 运行时直证（PG/pytest.ini 默认口径）——全量 `python -m pytest --cov=. --cov-fail-under=80` → **3533 passed / 0 failed，cov 92.92% ≥80，exit 0**（2740s，生成 `.coverage`）；四条 `python -m coverage report --include=双通配 --fail-under=90` → assetmanagement **98%**（1821 stmts）/ authusermanagement **100%**（125 stmts，单文件形态直证）/ usermanagement **98%**（523 stmts）/ unregisteredasset **98%**（151 stmts，单文件形态直证），全 exit 0；④ 破坏性直证——assetmanagement 临时 `--fail-under=99.9` → **仅该域 exit 2**（"total of 98 is less than fail-under"），authusermanagement 90 仍 exit 0（独立判红不补平直证）；⑤ 护栏——`check_duplicate_invariants.py` PASS（含 G-11 文档扫描）+ BR-6 文件长度 PASS + BR-4 函数长度 PASS。
+
+**CI 绿实证（占位待回填）**：push 后盯权威 CI Pipeline（push event，headSha 核对）——backend-test 预期约 12–15 分钟 success → ci-summary ✅ → CD 门禁绿；run id/时刻回填于此。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-29（方案 C 正确形态拍板落地，本地验证矩阵全绿；CI 绿实证待回填）*
 
 ---
 
