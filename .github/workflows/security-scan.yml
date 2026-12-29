@@ -159,8 +159,17 @@ jobs:
         #    以 exit 2 失败（2026-09-30 实测，usage 列表中无任何 severity 门禁开关）。
         #    pip-audit 的默认行为即「发现任意漏洞即 exit 1」，故不再传该参数。
         run: |
-          # 【豁免 2026-10-17，经用户批准（决策记录见 BF-102）】
-          # CVE-2026-106454 twisted 26.4.0 IMAP wildcardToRegexp() ReDoS（CWE-1333）：
+          # 【豁免 2026-12-29，经用户批准（决策记录见 BF-272）】
+          # CVE-2026-137940 pillow 13.0.0（BF-272 拍板后上游新披露，CI run 52434175523
+          # 取证时未现——当时 16 条全为 Django；本地 pip-audit 2.10.1 实测 REAL_EXIT=1）：
+          # ① 升级路径不存在：pip index versions Pillow 直证 13.0.0 = PyPI LATEST，
+          #    其上无更高修复版（区别于 twisted 式「有修复未发布」，此为「最新版仍带 advisory」）；
+          # ② 攻击面收敛：全仓零直接 PIL import（grep 实证），仅 qrcode[pil]==8.2 传递
+          #    引入（asset_service QR 生成 / asset_view），QR 生成为服务端内部调用，
+          #    非用户可控图像解析路径；
+          # ③ 复审条件：上游发布 >13.0.0 修复版后升级并移除本豁免（schedule 每周全量兜底跟进）。
+          # 报告步骤刻意不豁免：audit-report*.json 仍完整记录该漏洞，门禁豁免与报告可见性分离。
+          # 【既有豁免 2026-10-17，BF-102】CVE-2026-106454 twisted 26.4.0 IMAP wildcardToRegexp() ReDoS（CWE-1333）：
           # ① OSV 明载 "No fixed release is available as of this review"——无修复版本，
           #    升级无法消除（修复提交 2f8a3c2 尚未进入任何 PyPI 发布）；
           # ② 攻击面未暴露：twisted 仅经 daphne==4.2.2（requirements/base.txt）引入，
@@ -169,8 +178,8 @@ jobs:
           # 本地双证（pip-audit 2.10.1）：带豁免 exit 0（1 ignored）；不带 exit 1 复现 CI 红。
           # 复审条件：上游 twisted 发布含修复的版本后，升级并移除本豁免（schedule 每周全量兜底会持续跟进）。
           # 报告步骤刻意不豁免：audit-report*.json 仍完整记录该漏洞，门禁豁免与报告可见性分离。
-          pip-audit --requirement requirements/base.txt --ignore-vuln CVE-2026-106454
-          pip-audit --requirement requirements/dev.txt --ignore-vuln CVE-2026-106454
+          pip-audit --requirement requirements/base.txt --ignore-vuln CVE-2026-106454 --ignore-vuln CVE-2026-137940
+          pip-audit --requirement requirements/dev.txt --ignore-vuln CVE-2026-106454 --ignore-vuln CVE-2026-137940
       - name: 生成安全报告
         if: always()
         run: |

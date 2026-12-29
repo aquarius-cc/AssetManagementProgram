@@ -13528,7 +13528,7 @@ BF-260（本条来源批，上限兜底已落地）、§1.3（响应结构红线
 
 ---
 
-## BF-266【待决策】audit_adapter 库内 record_code/after_data PII 口径——角色剔除思路（BF-182/M-22 先例，默认不动库值）｜来源：BF-261 残余段（日志面掩码已落地，库内 PII 残余）
+## BF-266【已关闭】audit_adapter 库内 record_code/after_data PII 口径——读侧角色脱敏落地（BF-182/M-22 先例，库值/关联键不变）｜来源：BF-261 残余段（日志面掩码已落地，库内 PII 残余）
 
 > **登记口径**：BF-261 本批已落地日志面/description 掩码（`core/pii.py` 单源，`throttles.py`/`mixins.py`/`audit_adapter.py` 接入），库内 `record_code`/`after_data` 仍存原始 `auth_username`+email——本条为库内 PII 口径独立立项，涉及审计追溯关联键，默认不动库值。编号登记前重扫：BF-266 空闲（全仓 grep 零命中）。
 
@@ -13548,11 +13548,28 @@ BF-261 7-5 残余：`audit_adapter.py` 写入 `OperationLog` 的 `record_code`�
 
 BF-261（本条来源批，日志面掩码已落地）、BF-182/M-22（角色剔除先例）、`core/pii.py`（单源掩码机制）、`audit_adapter.py:26,45,62`（写入点）、BF-254（单价不入登记表裁定，本条不触）、DR-4（脱敏口径单源）、CT-4（先红后绿）。
 
-*登记人：AtomCode ｜ 状态：【待决策】，2026-12-27（收敛待拍板）*
+### 四、实施记录（2026-12-29 翻牌【已关闭】）
+
+**拍板口径**：选 ② 读侧角色剔除（用户 2026-12-29 确认）——库值/关联键完全不变、零迁移；`record_code` 关联键保留原值（审计追溯不断链）。
+
+**落地实现**：
+- 新建 `core/audit_read_masker.py`（112 行独立小模块，避免 `audit_log_views.py` 现 479 行逼近 BR-6 红线）：`include_audit_pii(request)` 角色判定单源（`request is None or is_system_admin(request.user)`，与 serializer `include_ip` 合并）+ `mask_audit_log_for_viewer(record, *, include_pii)` 读侧脱敏单源（`app_label == "authuser"` 的 `record_code`/`operator_jobcode` 过 `mask_login_identifier`；`before_data`/`after_data` 递归 dict+list 只掩码键名 ∈ {`auth_username`, `email`} 的字符串值不删键；`description` 写侧已掩码不重复处理；拷贝语义不改原对象）。
+- `core/audit_log_views.py`：`AuditLogSerializer.__init__:56` 改 `include_ip`→`include_pii`（全仓仅 :56/:79 两处、无外部引用已核实——改名安全）；`_serialize`:64-81 末尾统一过 `mask_audit_log_for_viewer`（`include_ip` 与 `include_pii` 共享同一布尔）；`AuditLogExportView.get`:238-260 非 system_admin 时传 `row_transform=lambda log: mask_audit_log_for_viewer(log, include_pii=False)`（列表/导出/详情同口径，防「列表脱敏、导出泄露」）。
+- `core/excel_export/workbook.py` + `streaming.py`：`get_nested_value`:39-46 增 Mapping 兜底（getattr 优先，结果为 None 且当前值 Mapping 时回落 `.get`——row_transform 返回 dict 形态导出列可取值，既有 model 属性路径零变更）；`write_export_workbook`:113 与 `build_excel_export_response`:138 增可选 `row_transform: Callable | None = None`（默认 None 对全部既有导出零影响，`bounded.count()` 与流式分块语义不变）。
+
+**测试证据（CT-4 先红后绿）**：
+- `test_audit_log_api.py`：追加 6 项（auditor 列表/详情掩码 + system_admin 原值 + 非 authuser 域 + `request=None` 过声明 + 嵌套 list/dict 回归）；
+- `test_audit_log_export.py`：追加 3 项（导出掩码与列表同口径 + admin 原值 + operation_time 格式不变）；
+- `test_excel_export.py`：追加 5 项（`get_nested_value` Mapping/model 双路径 + `row_transform` 应用/未传不变/response 透传）；
+- 既有 95 项全绿（audit_log_api/audit_log_export/excel_export 回归）+ ruff/format/C901/mypy --strict 全绿。
+
+**提交指针**：worktree-only 改动（26 文件，子模块 `git status --porcelain` 已核实——本批不触 BF-260 staged 改动，不纳入 commit）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-29（读侧角色脱敏落地，库值/关联键不变零迁移）*
 
 ---
 
-## BF-267【待决策】7-3 部署侧 Sentry DSN 就绪核验 + LOG_STACK_FRAMES 保持 default-deny｜来源：BF-261 残余段（受控栈帧摘要已落地，部署侧核验独立立项）
+## BF-267【已关闭】7-3 部署侧 Sentry DSN 就绪核验 + LOG_STACK_FRAMES 生产 fail-closed 落地｜来源：BF-261 残余段（受控栈帧摘要已落地，部署侧核验独立立项）
 
 > **登记口径**：BF-261 7-3 本批已落地受控栈帧摘要（`traceback.extract_tb` 帧列表，仅相对路径/行号/函数名，`LOG_STACK_FRAMES = config(..., default=False, cast=bool)` AR-4 default-deny）；本条为部署侧 Sentry DSN 就绪核验与 `LOG_STACK_FRAMES` 生产默认值拍板独立立项。编号登记前重扫：BF-267 空闲（全仓 grep 零命中）。
 
@@ -13572,7 +13589,29 @@ BF-261 7-3 残余：`config/settings/base.py:71` `LOG_STACK_FRAMES = config(...,
 
 BF-261（本条来源批，受控栈帧摘要已落地）、`config/settings/base.py:71`（LOG_STACK_FRAMES 定义）、`config/settings/production.py`（SENTRY_DSN 配置点）、`core/exception_handler.py:102-105`（A5/OC-3 硬防线）、AR-4（配置开关 default-deny）、CT-7（CI 权威）。
 
-*登记人：AtomCode ｜ 状态：【待决策】，2026-12-27（收敛待拍板）*
+### 四、实施记录（2026-12-29 翻牌【已关闭】）
+
+**拍板口径**：选 ① 保持 `LOG_STACK_FRAMES=False`（Sentry 为唯一完整堆栈出口）+ 生产 fail-closed「Sentry DSN 或 LOG_STACK_FRAMES 至少配置一项」（用户 2026-12-29 确认）——`base.py:71` 默认值不动（AR-4 纪律），`production.py` 层收紧。
+
+**源指针订正注记（2026-12-29 收口批，历史正文不回写，以本注记为准）**：
+- 本条「一、问题与定性」所引 `exception_handler.py:102-105` 系登记时旧值，现值订正——去 `exc_info` 注释与堆栈改走 Sentry 出口实际位于 **`:131-141`**（`capture_exception_safe` 调用点 `:134`、`extra=stack_frames_extra(exc)` 组装 `:137-139`、`logger.error` `:140`）。
+- 本条「二、收敛预案」所引 `SENTRY_DSN = config("SENTRY_DSN", default=None)` 系登记时误记，实际实现为 **`os.getenv("SENTRY_DSN")`**（`production.py:159`，非 decouple config 形态）。
+
+**落地实现**：
+- `config/settings/production.py`：显式 `LOG_STACK_FRAMES = config("LOG_STACK_FRAMES", default=False, cast=bool)`（`config` 已在 :3 导入）；Sentry 初始化前加耦合校验——`not SENTRY_DSN and not LOG_STACK_FRAMES` → `ImproperlyConfigured`（文案说明至少配置一项及方式、A5/OC-3 禁 exc_info 落日志；形态对齐 :144-155 METRICS_TOKEN 先例）；`send_default_pii=False` 与采样率不动。
+- 新建 `core/management/` 全链（`__init__.py` + `commands/__init__.py` + `commands/check_error_reporting.py`）：默认只读核验 LOG_STACK_FRAMES 生效值/SENTRY_DSN 是否配置（不打印完整值，仅前 8 字符 + ***）/sentry_sdk 可导入性，缺失非零退出并给排障指引；`--smoke` 仅在 DSN 已配置且 SDK 可导入时发无 PII 事件（`capture_message("deployment-error-reporting-smoke")` + `flush`），失败非零；无 DSN 时绝不发起外网请求。C901 复杂度门：handle 拆分为 `_check_sentry_sdk`/`_check_dsn_and_frames`/`_run_smoke` 三子方法（复杂度 11→≤10）。
+- 配置透传四处：`docker-compose.prod.yml` 补 `LOG_STACK_FRAMES=${LOG_STACK_FRAMES:-false}` + `DJANGO_ENVIRONMENT=${DJANGO_ENVIRONMENT:-production}`（:40 已有 SENTRY_DSN）；`docker-compose.yml` base 同批透传三变量（防 base 单独使用回归；多文件 environment 按键合并、prod override 优先）；`.env.example` 补耦合关系说明（「二者至少配置一项，否则生产拒绝启动」）；`.github/workflows/ci.yml` api-schema-check env 补 `LOG_STACK_FRAMES: "true"`（仿 :146-150 METRICS_TOKEN 先例——production fail-closed 的测试开关，不影响 schema 内容）。
+
+**测试证据（CT-4 先红后绿）**：
+- `config/tests/test_production_settings.py`：`REQUIRED_ENV` 加 `"LOG_STACK_FRAMES": "true"`（不用假 DSN，避免 sentry_sdk.init 后台 transport；三处 finally-reload :185-192/:225-232/:246-252 依赖它）；新增 `TestLogStackFramesSetting` 类（双缺拒绝/空串拒绝/DSN 单通道通过/sentry_sdk.init patch 防真实初始化）；
+- 新建 `core/tests/test_check_error_reporting.py`：默认检查通过/失败/DSN 预览不泄露完整值/`--smoke` 调用与 flush/PII 不进入消息（mock sentry_sdk 模块级函数）；
+- 既有 61 项全绿（production_settings/check_error_reporting/logging_console_trace/log_hygiene/metrics_auth 回归）+ ruff/format/C901/mypy --strict 全绿。
+
+**运维说明（保留）**：部署侧必须确保「Sentry DSN 就绪」或「LOG_STACK_FRAMES=true」至少一项——双缺时 production settings 拒绝启动（fail-closed）。内网部署可显式 `LOG_STACK_FRAMES=true` 作为受控帧摘要应急通道（仅相对路径/行号/函数名，无源码行/局部变量/str(exc)），避免硬阻断。A5/OC-3 硬防线：异常文本/连接串永不落日志，两开关均不改变此纪律。
+
+**提交指针**：worktree-only 改动（26 文件，子模块 `git status --porcelain` 已核实——本批不触 BF-260 staged 改动，不纳入 commit）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-29（生产 fail-closed 落地 + check_error_reporting 命令 + 配置透传四处）*
 
 ---
 
@@ -13728,3 +13767,42 @@ BF-263（:13426，本条来源批——CI 盯守中暴露）、BF-264（:13373�
 **关联**：BF-259（qr-code-image 名单补登先例）、BF-261（dashboard 参数声明 + searchAvailableAssets 类型先例）、BF-258（AssetQueryParams 声明订正先例）、BF-263（编译期契约锁 `MarkReadResponseContractCheck` 先例）、BF-245（OS-9 自定义查询 action 参数声明先例）、OS-7/8/9（backend-business-rules.md §4.8）、CT-4（先红后绿）、§1.3（零跨端契约结构变更）。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-28（验证矩阵全绿后收口）*
+
+---
+
+## BF-272【已关闭】依赖安全升级——Django 6.0.11 + axios ^1.23.0 + overrides unzipper ^0.12.5 + pillow 豁免登记｜来源：BF-270 §四④「CD 部署门禁另案红」登记（Dependency Security Scan run 52434175523 failure）
+
+> **登记口径**：依赖安全升级批（上游 advisory DB 新披露，非本批引入）；零运行时行为变更、零迁移、零 schema 漂移、零前端代码。**编号登记前重扫**：BF-272 全仓 grep 零命中空闲。G-11 纪律：本条目主题词与受限措辞不同行共存，不触拦截词。
+
+### 一、问题与定性（上游新披露·非回归）
+
+**触发链五环**：① BF-270 在 `asset_management_backend/requirements/dev.txt:28` 增 `coverage==7.15.0`；② `.github/workflows/security-scan.yml:79-116` B 分支对子模块 gitlink 取新旧指针并在子模块内对 `requirements/` 精确 diff → 判出 `deps-changed=true`（历史 run 52319852607@608b619 未命中该分支，audit 被跳过故为绿）；③ `python-audit`（:172-173）对整份 base.txt / dev.txt 审计，仅豁免 twisted CVE-2026-106454 → 命中 Django 6.0.8 的 16 条 GHSA（CI run 52434175523「Found 16 known vulnerabilities in 2 packages」为权威计数；19 行 CVE-2026 明细逐条在案）；④ `node-audit`（:216）`npm audit --audit-level=high --omit=dev` → 生产链 3 high（axios 2 条 + unzipper via exceljs 1 条）；⑤ `scripts/security_summary.py:34-37` 在 deps-changed=true 时要求两 audit 均 success → Security 汇总 failure → `scripts/gate_recheck.py:25` 双名单 `RECHECK_NAMES` 回查 fail-closed → CD Pipeline「校验安全扫描与迁移检查结论」拒绝部署（run 52440213923），尽管 CI run 52434175513 已 16/16 全绿。**定性**：同一份未变的锁文件从绿转红——正是 security-scan.yml:15-20 设计注释预言的「DB 时序，非回归」场景；历史 run 52319852607@608b619 尚绿即证。**双来源计数**：CI pip-audit 16 条为主计数权威；本地 OSV 实时查询 15 条经 `affected[].ranges[].events` 逐条核验（introduced 6.0 / fixed 6.0.9|6.0.10|6.0.11 全匹配、全 GHSA 无 PYSEC 噪声）作交叉印证，差 1 条系本地通道未复现，不两数并存。
+
+**修复线判定**：Django 6.0.8 命中 16 条的 fix 列实为三档——`5.2.18/6.0.9/6.1.2`（3 条）、`5.2.19/6.0.10/6.1.3`（5 条）、`5.2.20/6.0.11/6.1.4`（8 条），其中 7 条明确 fixed=6.0.11（例 GHSA-c7wh-8726-4mmj range/百分号 lookups SQL 注入）→ **6.0.10+ 不足，必须钉 6.0.11**（6.0.x 线最高修复补丁）。版本存在性已核实：PyPI JSON API 返回 6.0.11 完整元数据（Production/Stable，Python 3.12/3.13/3.14）。
+
+### 二、方案与决策留痕
+
+**前端 unzipper 路径否决与定稿**：npm audit 给 unzipper 的 fixAvailable 是「降级 exceljs@1.7.0」，属 npm 推导伪解，不采纳；升级 exceljs 3→4 亦无效——npm view 核实 **exceljs@4.4.0 仍依赖 `unzipper@^0.10.11`**，而 `^0.10.x` 永远解析不到已修复的 0.12.5，升级既消不了 Zip Slip 还要承担 breaking 改动。**定稿**：沿既有 `overrides` 先例（package.json:72-75 已有 `uuid: ^11.1.1` / `qs: ^6.16.0`）新增 `"unzipper": "^0.12.5"`——零 breaking，exceljs ^3.4.0 与 3 处消费面代码（readExcelFile.ts:53 / templateExport.ts:33 / excelExporter.ts:94）全部不动。
+
+**unzipper 风险精确口径（Fact-1）**：本应用运行时**不经** unzipper——xlsx 解析链走 jszip（exceljs/lib/utils/zip-stream.js 用 `jsZip.loadAsync(content)`，ZipReader/ZipWriter 全基于 jszip）；unzipper 仅被 exceljs 的 **Node 流式读 API** 使用（lib/stream/xlsx/workbook-reader.js:5 `require('unzipper')`），而本应用只调 `Workbook.xlsx.load`/`writeBuffer`，且 Vite 走 browser 字段产出 dist/exceljs.min.js（grep 无 unzipper）→ npm audit 的 high 来自依赖树声明而非实际执行路径。unzipper@0.12.5 核心导出 Parse/ParseOne/Extract/Open 未移除（本地直证）。
+
+**pillow 豁免登记（拍板后新披露）**：Django 6.0.11 落地后本地 pip-audit 复跑暴露 `pillow 13.0.0 CVE-2026-137940`（REAL_EXIT=1 直证）——该 advisory 在 CI run 52434175523 取证时尚未出现（当时 16 条全为 Django），属拍板后上游新披露。`pip index versions Pillow` 直证 **13.0.0 = PyPI LATEST**，其上无更高修复版 → 升级路径不存在（区别于 twisted 式「有修复未发布」，此为「最新版仍带 advisory」）。攻击面收敛：全仓零直接 PIL import（grep 实证），仅 `qrcode[pil]==8.2` 传递引入（asset_service QR 生成 / asset_view），QR 生成为服务端内部调用，非用户可控图像解析路径。**经用户拍板**：按 twisted（BF-102）豁免先例登记——`security-scan.yml` 两处 pip-audit 命令增 `--ignore-vuln CVE-2026-137940`，注释块载明三条理由与复审条件（上游发布 >13.0.0 修复版后升级移除）；报告步骤刻意不豁免（门禁豁免与报告可见性分离）。
+
+### 三、订正注记（依不回溯改写先例）
+
+BF-270 :13680 原文「pip-audit 命中 `Django==6.0.8` 16 个新披露 CVE（fix 5.2.19/6.0.10/6.1.3+…）」中 **fix 线表述不精确**——实为三档 5.2.18/6.0.9/6.1.2、5.2.19/6.0.10/6.1.3、5.2.20/6.0.11/6.1.4（CI run 52434175523 日志逐条直证）。**BF-270 :13680 原文保持不动**，订正仅记于本条（依 :8453「本条目据实订正，两处原文不回溯改写」/ :12100「历史条目不回溯改写、加法口径不回写」/ :12445「加法注记与新增账本条目，不回写历史条目」三处先例）。
+
+### 四、实施与验证记录（2026-12-29）
+
+**改动清单（9 文件，三仓路径级提交）**：① 后端 `requirements/base.txt:6-15` Django 6.0.8→6.0.11 + 注释（修复线三档 + 双来源计数口径 + BF-067 的 6.0.9 误钉教训保留 + A-16 引用）；② 前端 `package.json` axios ^1.20.0→^1.23.0 + overrides 增 unzipper ^0.12.5；③ 前端 `package-lock.json` 由 `npm install` 刷新（**不手改**）；④ 活账本本条；⑤ `AGENTS.md` 版本头 v3.9.7 + §10（并行批已占 v3.9.6，顺延）；⑥ `Rules_Fiels/Duplicate_Codes/complete-patterns.md` A-16 追加 BF-272 钉版变更记录（沿 2026-09-13 / 2026-09-30 两次先例格式）；⑦ 后端 `CheckReport.md:15-16`；⑧ 后端 `asset_management_backend/docs/README.md:3,21`（**全路径**——根仓 docs/README.md 不存在，glob 直证）；⑨ 前端 `GuideDocumentation/后端API.md:3`。**另附**：`.github/workflows/security-scan.yml` 两处 pip-audit 命令 + 豁免注释块（pillow 拍板增量）。
+
+**验证矩阵（CT-7，本地实跑，权威以 CI 为准）**：
+- **红基线**：npm audit 3 high 精确复现（axios 2 GHSA + unzipper GHSA-2756-j7rr-9464，exit 1）+ CI run 52434175523 failure 三 job 清单（Python 依赖安全审计 / Node.js 依赖安全审计 / Security 汇总）；本地 pip-audit 首次试跑 PyPI 连接重置（10054），如实标注，绿证以 CI 为准；
+- **后端**：`.venv` 单包 `pip install Django==6.0.11`（禁整包 `-r base.txt`）→ `django.get_version()` 直证 **6.0.11**；`pip-audit` 双 requirements 带双豁免 → **exit 0（"No known vulnerabilities found, 1 ignored"）**；全量 `pytest --cov=. --cov-fail-under=80` → **3609 passed / 0 failed，cov 92.99% ≥80，exit 0**（23m01s）；`makemigrations --check --dry-run` → No changes detected；`ruff check .` All checks passed + `ruff format --check .` 553 files + `--select C90 --config lint.mccabe.max-complexity=10` All checks passed + `mypy . --strict` **262 files 0 errors**；**schema 基线语义 diff 零漂移**——按 ci.yml api-schema-check 同款七环境变量（DJANGO_SETTINGS_MODULE=config.settings.production + SECRET_KEY/ALLOWED_HOSTS/DB_PASSWORD/REDIS_URL/REDIS_CACHE_URL/METRICS_TOKEN/LOG_STACK_FRAMES）生成当前 schema，与 `api-schema-baseline.json` 规范化比对：**190 paths + components + 顶层全等**（6.0.11 补丁线未改 schema，但须直证）；
+- **前端**：`npm audit --audit-level=high --omit=dev` → **0 vulnerabilities（exit 0）**；`npm ls axios unzipper exceljs` → **axios@1.23.0 / exceljs@3.10.0 / unzipper@0.12.5**（overrides 经 exceljs 依赖树生效）；`npm run type-check` / `lint:ci` / `prettier --check src/` / `test:coverage` 全 exit 0；**一次性 Node 脚本兜底直证（spec 全 mock 之外补枪，不写入仓库，跑完即删）**——`require('exceljs')` Node 入口经 WorkbookReader 加载 unzipper 0.12.5 → 导出键 **Parse/ParseOne/Extract/Open 全在场** + `writeBuffer`→`new Workbook().xlsx.load(buffer)` 往返值正确（ROW1 ["资产编码","资产名称","数量"] / ROW2 ["A001","电脑",10]）→ **XLSX_ROUNDTRIP PASS**；
+- **lockfile 漂移逐项审**：`git diff package-lock.json --stat` = 205 行变更，node_modules 级增删 **17 项全部封闭于 axios/unzipper 解析树**——删 unzipper 旧链（unzipper/node_modules/{string_decoder,safe-buffer,readable-stream} + traverse/rimraf/minimist/mkdirp/big-integer/binary/buffers/chainsaw/fstream/listenercount/buffer-indexof-polyfill + axios 的 proxy-from-env）、增 unzipper 新链（fs-extra + node-int64），版本变更仅 axios 1.20.0→1.23.0 / bluebird 3.4.7→3.7.2 / follow-redirects ^1.16.0→^1.16.2，**零其他包漂移**；
+- **编排护栏回归**：`python scripts/check_ci_orchestration.py` → **[PASS]**（豁免改动不触断言面）。
+
+**CI 绿实证（占位待回填）**：push 后盯权威 CI Pipeline（push event，headSha 核对）+ Dependency Security Scan + Migration Safety Check + CD Pipeline 同 headSha 全绿；run id 与 security-summary 结论回填于此。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-29（方案落地 + 本地验证矩阵全绿；pillow 豁免经用户拍板登记；CI 四链绿实证待回填）*
