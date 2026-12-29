@@ -148,6 +148,10 @@ jobs:
       # 同源的 schema，故须补 dummy 变量方可启动。token 值不影响 schema 内容（鉴权在请求期）。
       # 值取 check_secret_tracking 占位符白名单内（change-me* 前缀放行），避免 staged 扫描误报。
       METRICS_TOKEN: change-me-ci-schema-generation
+      # [BF-267] production settings 现 fail-closed 要求 SENTRY_DSN 或 LOG_STACK_FRAMES 至少一项
+      # （双通道皆空拒绝启动）；本 job 用 production settings 生成 schema，故补帧开关测试值。
+      # 开关值不影响 schema 内容（仅日志形态，default-deny 纪律不变）。
+      LOG_STACK_FRAMES: "true"
     steps:
       - uses: actions/checkout@v4
         with:
