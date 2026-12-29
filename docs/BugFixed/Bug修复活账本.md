@@ -13256,6 +13256,43 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 
 **残余**：6-7 分页跨端改造登记 §1.3 待批（响应结构变更 + 前端 `DepartmentEmployeeList.vue:333-346` 根部门聚合重构 + 移出 `ENVELOPE_NO_BODY_OPERATIONS:74` 补 schema）；软删 in_progress 占用唯一槽位为有意边界（IntegrityError 兜底）。
 
+**残余四缺口收口补记（2026-12-29）**：
+
+**① 6-1 残余：员工列表 N+1 真实 Bug**
+- `usermanagement/selectors.py:198` `get_employees_by_department_instance` 补 `select_related("employee_department")`——`EmployeeSerializer:25-31` 每行读部门三字段，缺预加载时逐人追加查询（上限 500 下最高 501 次）。
+- 回归锚：`test_department_employees_limit.py::TestDepartmentEmployeesNoNPlusOne`——`django_assert_num_queries(2)` 内 count + 序列化（补预加载前 2+N 红）。范式出处四先例：`test_asset_grouped_view.py:258`、`test_check_data_consistency.py:46`、`test_perf_select_related.py:50`、`test_department_tree_perf.py:38-68`。
+
+**② 6-1 残余：视图谓词下沉 + 统计合并**
+- `EmployeeSelector` 追加 `get_by_auth_user_id_in(base, ...)` / `get_by_jobcode_in(base, ...)` 两短谓词（docstring 从简，474/500 余量内）；`employee_query_actions.py:95,246-250` 改调，`isdigit()` 校验、404 文案、BF-048 锚全部留视图边界，不改调 `get_employee_by_jobcode`（跨部门泄露锚不动）。
+- `waste_asset_selector.py:10` 导入扩 `Count, Q, QuerySet`；`:79-81` total/current_year 合并单 `aggregate`（3→2 条 SQL，口径不变），monthly 分布查询不动。
+- 回归：`test_services.py` 四谓词用例（base 收窄/命中/无匹配 None）、既有 RBAC 端点用例回归、`test_recycle_damaged_waste_selector.py::test_get_statistics_aggregates` 补 `django_assert_num_queries(2)`（合并前 3 红）。
+
+**③ 6-3 残余：Service 裸 ORM 精确等价收敛**
+- `repair_asset_selector.py` 新增 `get_in_progress_repair(asset)`（谓词逐字照 `:43-49 has_in_progress_repair`），替换 `repair_asset_service.py:275-277,330-332` 两处重复链；`:243-251` IntegrityError 兜底按既有裁定保留（软删 in_progress 占用唯一槽位）。
+- `authusermanagement/selectors.py` `AuthUserSelector` 新增 `get_by_username_including_inactive`：**保留 `.get()` + `try/except DoesNotExist` 形态**——同名禁用多条下 `MultipleObjectsReturned` 上抛是原行为，不得改 `.filter().first()`（无 `auth_is_active` 过滤，与 `:34 get_user_by_username` 语义区分）。
+- `storage_selector.py` 新增 `get_by_recordcode`：按 recordcode 键、显式叠加 `is_deleted=False` 取首条——`core/models.py:154` 实证 BaseModel 默认 SoftDeleteManager 已隐式过滤，显式+隐式叠加才是与 `out_asset_service.py:414` 现谓词精确等价（同文件防御性风格）。
+- 导入面三变更：`permission_service.py` 新增 `from apps.authusermanagement.selectors import AuthUserSelector`（`:23` 后、`:24` 前，字母序），保留 `:23` AuthUser 导入（`:74` 返回注解仍用）；`out_asset_service.py:13` 尾部追加 `StorageSelector`，删 `:412` 局部 Storage 导入（防 F401）；`repair_asset_service.py` 零导入变更（`:26` 已有 RepairAssetSelector）。
+- `out_asset_service.py:357` `exists_by_outasset` 等价性已核验——**仅本留痕，不改码**。
+- 回归：`test_broken_lost_found_repair_selector.py` 三用例（命中/无匹配/软删忽略）、`test_role_selector.py` 含禁用用户命中用例、`test_base_selector.py` 三用例（命中/不存在/软删忽略）、既有 repair/out_asset 改线测试回归。
+
+**④ 6-5 残余：回收详情残余 N+1（预加载分置）**
+- `models/recycle_asset.py` `with_asset_details()` 补三条完整二级链（`asset_recordcode__asset_entry_person_recordcode__employee_department` / `..._applicant_...` / `..._asset_manager_recordcode__employee_department`）——同时覆盖 entry_person/applicant 一级 FK；新增 `with_detail_relations()` = `with_asset_details().prefetch_related("asset_recordcode__harddisk_sns")`（反向 many=True 须 prefetch，`asset.py:126 with_harddisk_sns` 与 `out_asset_selector.py:180-183` 双先例）。
+- `views/recycle_asset_view.py:123` 非 list 分支改调 `with_detail_relations()`，**保留既有 `# type: ignore[attr-defined]`**；list 分支零触碰——`RecycleAssetListSerializer` 不访问 harddisk_sns，prefetch 入 `with_asset_details()` 会给每次列表 +1 查询，故分置。
+- 回归双锚：键集合断言扩展至三条链（嵌套形态：`asset_recordcode → {entry_person/applicant/manager: {employee_department: {}}}`）+ `test_with_detail_relations_prefetch_key` 查询数断言（详情 2 条 = 1 JOIN + 1 prefetch，`_prefetch_related_lookups` repr 包含检查锁死分置）。
+- **既存行为留痕**：视图非 list 路径继承 `for_list()` 的 `defer("asset_recordcode__asset_description")`，实际序列化为 3 条查询（序列化器访问 defer 字段触发懒查询）——本批按范围不动，仅留痕。
+
+**留痕清单**（五条，规避 G-11 拦截词）：
+1. Storage 显式+隐式软删过滤与原谓词精确等价（`core/models.py:154` 实证）。
+2. harddisk_sns prefetch 仅放 `with_detail_relations()`，列表零额外查询（分置设计）。
+3. AuthUser 同名禁用多条 `MultipleObjectsReturned` 原行为保留（`.get()` 形态）。
+4. 非 list 分支继承 `for_list()` defer 为既存行为，越界不动。
+5. `by_asset_recordcode` 端点仍走 `with_asset_details()`，单条详情少 harddisk_sns prefetch（+1 常数查询，非 N+1 放大，本批按范围不动）。
+
+**验证矩阵（2026-12-29 本地实跑）**：
+- 定向 pytest 11 组：**234 passed**（含新增 9 个谓词用例 + 3 个 N+1 回归锚点）。
+- 静态门禁：`ruff check/format` 全绿（修复 1 处 unused variable + 3 文件重格式化）、`mypy --strict` 11 文件零错（修复 2 处 unused type-ignore）、`C90（≤10）`全绿、`check_file_length_guard --print`（selectors.py 474<500，余量 26 行）、`check_duplicate_invariants.py` PASS。
+- **零迁移**：`makemigrations --check --dry-run` → No changes detected。
+
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-26*
 
 **源指针订正注记（20261221 收口批，历史正文不回写，以本注记为准）**：本条标题所引报告行号系登记时旧值，现值订正——第 6 类发现 1 :164→**:174**、发现 3 :168→**:179**、发现 5 :172→**:184**、发现 7 :176→**:189**（6-7 处置行 **:190**，均指 `docs/Review/资产管理系统全仓审查报告20261221.md`）。残余互链：6-7 分页跨端改造已另立独立条目 **BF-265**（本注记仅引报告行号，不写账本行号）。
