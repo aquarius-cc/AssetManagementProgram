@@ -13640,9 +13640,9 @@ BF-263（:13426，本条来源批——CI 盯守中暴露）、BF-264（:13373�
 
 **验证矩阵（CT-7，先红后绿）**：① 先红——新静态用例在 ci.yml 未改时失败（AttributeError 直证）；② 改码后 `python scripts/check_ci_orchestration.py` → `[PASS]`（九项固化点新锚齐全 + 其余八断言不回归）+ `python -m pytest scripts/tests -q` → **312 passed**（含新静态用例）；③ 运行时直证（PG/pytest.ini 默认口径）——全量 `python -m pytest --cov=. --cov-fail-under=80` → **3533 passed / 0 failed，cov 92.92% ≥80，exit 0**（2740s，生成 `.coverage`）；四条 `python -m coverage report --include=双通配 --fail-under=90` → assetmanagement **98%**（1821 stmts）/ authusermanagement **100%**（125 stmts，单文件形态直证）/ usermanagement **98%**（523 stmts）/ unregisteredasset **98%**（151 stmts，单文件形态直证），全 exit 0；④ 破坏性直证——assetmanagement 临时 `--fail-under=99.9` → **仅该域 exit 2**（"total of 98 is less than fail-under"），authusermanagement 90 仍 exit 0（独立判红不补平直证）；⑤ 护栏——`check_duplicate_invariants.py` PASS（含 G-11 文档扫描）+ BR-6 文件长度 PASS + BR-4 函数长度 PASS。
 
-**CI 绿实证（占位待回填）**：push 后盯权威 CI Pipeline（push event，headSha 核对）——backend-test 预期约 12–15 分钟 success → ci-summary ✅ → CD 门禁绿；run id/时刻回填于此。
+**CI 绿实证（run 52434175513，headSha e3d254e 核对一致，2026-12-29）**：① **首跑失败（子模块检出时序竞争，非代码红）**——父仓 push（02:34:55）先于子模块 3ee8e71 push 约 5 分钟，CI 02:35:05 检出 `asset_management_backend@3ee8e71` 报 `not our ref`（gh api job logs 直证），唯一红 job = 前端 ESLint（checkout 步骤失败）→ ci-summary 连带红；**但 backend-test 与 backend-mutation 首跑即 success**（该两 job 检出未受竞争影响）。② **重跑全绿**——子模块远端 master 已指向 3ee8e71（ls-remote 直证）后 `gh run rerun`，03:22:57 UTC 终态 **16/16 job success（conclusion=success）**。③ **backend-test 实测 9m33s**（03:00:11→03:09:44，远优于原 45m17s/45m18s 取消线与预期 12–15 分钟——**BF-270 根因消解直证：5 次全量 pytest 改单次全量 + 四分域 report 后时长降约 78%**）；backend-mutation 03:09:51→03:17:00 success（needs 链恢复，不再 skipped）；ci-summary 03:20:52→03:20:57 success。④ **CD 部署门禁另案红（与 BF-270 零关联）**——CD run 52440213923「校验安全扫描与迁移检查结论」双名单回查中 **Dependency Security Scan（run 52434175523）failure**：pip-audit 命中 `Django==6.0.8`（base.txt:15）16 个新披露 CVE（fix 5.2.19/6.0.10/6.1.3+，历史 run 52319852607@608b619 尚 success → 上游新披露非本批引入）+ npm audit axios/unzipper/exceljs 3 high（历史同尚绿 → 新披露）。本批零依赖版本触碰（dev.txt 仅增 coverage==7.15.0，base.txt/package.json 零改动），安全扫描升级属**另案**，不在 BF-270 范围。
 
-*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-29（方案 C 正确形态拍板落地，本地验证矩阵全绿；CI 绿实证待回填）*
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-29（方案 C 正确形态拍板落地，本地验证矩阵全绿 + CI run 52434175513 重跑 16/16 绿实证；backend-test 9m33s 根因消解直证。CD 门禁安全扫描另案红已登记，与本条零关联）*
 
 ---
 
