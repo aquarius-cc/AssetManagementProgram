@@ -13554,13 +13554,24 @@ BF-260 6-7 残余：部门员工 action 当前全量返回（上限 500 兜底�
 
 ### 五、CI 终验证回填（加法口径，不回写上方原文）
 
-*占位待回填：CI Pipeline run ID / headSha / 结论；后端全量 pytest 与前端 test:coverage 结果。*
+**权威结论**：CI Pipeline run **52770386289**（push event，BF-256 口径盯权威 run 非 CD workflow_run 派生）headSha=`fc6819e0a2a62849391c3d2cd4695f3496b99631` 精确匹配本地父仓 HEAD，**conclusion=success，全 16 job 绿**（2026-12-30）。逐 job：后端 ruff/mypy/C90/M-6/测试+覆盖率/变异测试、前端 ESLint/TypeScript/Prettier/复杂度/测试+覆盖率/变异测试、B4 文档一致性、M-3 oasdiff + M-3 配套、CI 汇总——全部 success。
+
+**三轮 run 演进（CT-4 先红后绿实录）**：
+- run 52752416544（首推 `d23c6bf`）→ failure：后端 ruff（`ruff format --check .` 全仓判据漏网 `test_openapi_envelope_contract.py:194` 注释加长超 88 列）+ 前端 TypeScript（`vue-tsc --build` noUnusedLocals 下 department.ts const 契约锁 TS6133——本地初批误用 `--noEmit` 假门禁未暴露，ci.yml:438-440 明示）+ CI 汇总。修复：`39452c5`（ruff format 折行）+ `80224c0`（契约锁 const 改 export type，BF-263 notification.ts:84 先例）+ 父仓 `555a862`。
+- run 52765889445（`555a862`）→ failure：前两处转 success，但暴露 **M-3 oasdiff 基线悬空 `$ref`**——`Error: failed to load base spec ... map key "DepartmentSerializer" not found`（exit 102）。根因：D′ schema 初版误用**公开** `get_serializer_name`（仅返回原始类名不剥后缀）→ `$ref` 指向未注册的 `DepartmentSerializer`/`EmployeeSerializer`，注册名为 `Department`/`Employee`（私有 `_get_serializer_name` 剥后缀产物）；dict schema 路径（`_get_response_for_code`「bypass processing and use given schema directly」）不解析 `$ref`，悬空引用直落基线；本地 pytest 契约锁初版仅断言「`$ref` 存在」（`or True` 恒真空断言）未验解析，掩盖缺陷。
+- run 52770386289（`fc6819e`）→ **success**：`01e437c` 修复——`_component_ref` 改私有注册命名真源 `_get_serializer_name`（noqa: SLF001 经 ruff --fix 移除未启用指令）+ 基线重导（diff 恰两行 ref 名）+ 契约锁强化（精确组件名断言 `Department`/`Employee` + 全 schema 悬空 `$ref` 扫描护栏 `test_baseline_no_dangling_refs` 防复发）。**M-3 oasdiff breaking 对「200 no-body→8 键信封 + 4 参数」判定通过**（未报破坏性，无需 §1.3 追加拍板；沿 :2670-2676 BF-047 先例口径——工具判定为权威结论，本批实测无判定）。
+
+**本地验证基线（CI 同款口径复跑直证）**：后端定向 27 passed（含新增悬空 `$ref` 护栏）+ 三文件 40 passed + `mypy . --strict` 263 files 0 errors + ruff 全仓 check/format 557 files 绿 + 基线 `--validate` 双跑字节一致 + 悬空 `$ref` 扫描 NONE + 长度/账本/文档一致性护栏全绿；前端 `npm run type-check`（`vue-tsc --build`）exit 0 + eslint/prettier 双绿 + 7 spec 106 passed + test:coverage exit 0。
+
+**提交链（双子模块顺序，子模块先推防 `not our ref`）**：后端 `03fe413`→`39452c5`→`01e437c`；前端 `675b5f3`→`80224c0`；父仓 `d23c6bf`→`555a862`→`fc6819e`（每步 pre-commit 7 护栏全过；裁决④：9 个无关后端改动与父仓非本批未跟踪合同文档均未纳入）。
+
+**残留备案核销**：① D′ 幽灵参数判定——基线 diff 实测无 search/ordering 幽灵，`filters=False` 未加（OS-9 对齐留档）；② 可见子树与 `is_department_visible` 组合语义——测试锁定 fail-closed（regular_user 仅本部门收窄 + dept_manager 本部门+下级双向锚），无权限面分歧；③ `test_role_service.py` 全量并置 22 failed 系既存测试污染非本批引入（单跑 31 passed + 本轮全量复跑 3656 passed 零失败双直证）。
 
 ### 六、关联
 
 BF-260（本条来源批，上限兜底已落地并于本批退役）、§1.3（响应结构红线，已拍板放行）、`ENVELOPE_NO_BODY_OPERATIONS`（D-17 名单机制，17→16）、`DepartmentEmployeeList.vue`（前端聚合现状与真分页改造）、DR-1（8 键常量与 $ref 派生单源）、OS-5/OS-6/OS-7/OS-8（双向失真/schema diff 边界/契约护栏/信封后处理）、B-47/B15/G-12（kw-only user 签名纪律）、A-67（并发两符号引入登记点与删除留痕）、A-66（sumSubtreeEmployees 无关条目，编号勿复用——订正①）、BF-263（编译期契约锁范式）、BF-271（名单双向等值锁先例）。
 
-*登记人：AtomCode ｜ 状态：【已关闭·已修复】，2026-12-30（四组拍板 + 5 项裁决 + 2 处订正落地，CI 终验证待回填）*
+*登记人：AtomCode ｜ 状态：【已关闭·已修复】，2026-12-30（四组拍板 + 5 项裁决 + 2 处订正落地；CI 终验证已回填——run 52770386289 headSha fc6819e success 全 16 job 绿）*
 
 ---
 
