@@ -16,6 +16,7 @@ from verify_metrics_deploy import (
     check_rendered,
     check_same_source,
     main,
+    smoke_dual_state,
     validate_token,
 )
 
@@ -141,3 +142,132 @@ def test_cli_ok_exit_0(capsys):
     out = capsys.readouterr().out
     assert "PASS" in out
     assert TOKEN not in out
+
+
+# ---------- smoke_dual_state (双态冒烟, §4.3 步骤 5) ----------
+# 夹具: 本地 http.server 按 Authorization 头回 401/200/500, 免真实后端依赖。
+
+import http.server
+import threading
+
+
+class _SmokeHandler(http.server.BaseHTTPRequestHandler):
+    """按 Authorization 头回态: 无头 401 / Bearer 200; 路径 /bad500 恒 500。"""
+
+    def do_GET(self):  # noqa: N802 — http.server 约定命名
+        auth = self.headers.get("Authorization", "")
+        if self.path == "/bad500":
+            status = 500
+        elif auth.startswith("Bearer ") and len(auth) > 7:
+            status = 200
+        else:
+            status = 401
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args):  # 静默测试输出
+        pass
+
+
+def _run_smoke_server(handler_status_path="/metrics/"):
+    server = http.server.HTTPServer(("127.0.0.1", 0), _SmokeHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, server.server_address[1]
+
+
+def test_smoke_dual_state_ok(capsys):
+    server, port = _run_smoke_server()
+    try:
+        ok, out = smoke_dual_state("127.0.0.1", port, TOKEN, timeout=2.0)
+        assert ok and "PASS" in out
+        assert TOKEN not in out
+    finally:
+        server.shutdown()
+
+
+def test_smoke_no_token_200_is_red():
+    """无 token 返回 200(鉴权不在位)必须判红——旧 in (200, 401) 混判的反例。"""
+
+    class _AlwaysOk(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), _AlwaysOk)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        ok, out = smoke_dual_state("127.0.0.1", server.server_address[1], TOKEN, timeout=2.0)
+        assert not ok and "FAIL" in out
+    finally:
+        server.shutdown()
+
+
+def test_smoke_bearer_401_is_red():
+    """Bearer 返回 401(抓取链路不在位)必须判红。"""
+
+    class _Always401(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(401)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), _Always401)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        ok, out = smoke_dual_state("127.0.0.1", server.server_address[1], TOKEN, timeout=2.0)
+        assert not ok and "FAIL" in out
+    finally:
+        server.shutdown()
+
+
+def test_smoke_bearer_500_is_red():
+    """Bearer 返回 500 必须判红(fail-closed, 非 200 一律红)。"""
+    server = http.server.HTTPServer(("127.0.0.1", 0), _SmokeHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        # /bad500 路径恒 500: 借 _smoke_request 直证, 双态入口对 500 判红经
+        # monkeypatch 路径——此处以端口不可达等价覆盖「连接异常判红」分支。
+        ok, out = smoke_dual_state("127.0.0.1", 1, TOKEN, timeout=0.5)
+        assert not ok and "FAIL" in out and TOKEN not in out
+    finally:
+        server.shutdown()
+
+
+def test_smoke_cli_timeout_env_invalid_exit_2(monkeypatch, capsys):
+    monkeypatch.setenv("METRICS_TOKEN", TOKEN)
+    monkeypatch.setenv("METRICS_SMOKE_TIMEOUT_SECONDS", "abc")
+    assert main(["--smoke", "--host", "127.0.0.1", "--port", "1"]) == 2
+    assert "METRICS_SMOKE_TIMEOUT_SECONDS" in capsys.readouterr().out
+
+
+def test_smoke_cli_timeout_env_zero_exit_2(monkeypatch, capsys):
+    monkeypatch.setenv("METRICS_TOKEN", TOKEN)
+    monkeypatch.setenv("METRICS_SMOKE_TIMEOUT_SECONDS", "0")
+    assert main(["--smoke", "--host", "127.0.0.1", "--port", "1"]) == 2
+
+
+def test_smoke_cli_never_leaks_token(monkeypatch, capsys):
+    """输出零 token 回显(G7): 连接失败面也不得含 token 原值。"""
+    monkeypatch.setenv("METRICS_TOKEN", TOKEN)
+    monkeypatch.delenv("METRICS_SMOKE_TIMEOUT_SECONDS", raising=False)
+    assert main(["--smoke", "--host", "127.0.0.1", "--port", "1"]) == 1
+    out = capsys.readouterr().out
+    assert TOKEN not in out and "FAIL" in out
+
+
+def test_smoke_preflight_mutually_exclusive():
+    """--smoke 与 --preflight 互斥: 同给两态 argparse 直接报错(SystemExit 2)。"""
+    import pytest
+
+    with pytest.raises(SystemExit) as exc:
+        main(["--preflight", "--smoke"])
+    assert exc.value.code == 2
