@@ -13387,6 +13387,8 @@ BF-049（本条由其 §六「可选改进」派生，重开条件＝任一裸�
 ### 四、残余观察项（登记不修复）
 
 1. **规格 09 §2.3 分歧**：「≤5000 条异步生成 + 前端轮询下载链接」vs 实现「EXPORT_MAX_ROWS=10000 同步流式」——方案 B 未触及，如需修规格或改异步另案立项。
+
+   ✅ **2026-12-30 销项指针（BF-274 验证段 C）**：规格 09 §2.3 已按方案 A 修订为运行时口径（V1.1：≤10000 / 同步流式 / `limit-offset` 分批 / 无 24h 保留池）；「修规格」分支落定，「改异步」不采纳（仓内无任务队列依赖，改造面涉及 §1.3 响应契约）。
 2. **平铺列表 3 键缺口**：asset_view.py:89 `filterset_fields` 仅覆盖 3 键（asset_current_status / asset_type_recordcode / asset_storage_recordcode），其余 6 键（asset_type_category / asset_code / asset_name / asset_brand / asset_specification / asset_contract_name）由 AssetGroupedSelector 自定义解析。**不变量边界说明**：本批 export 侧按 SUMMARY_FILTER_PATHS 10 键落地，故 export 可消费键集为 list 平铺模式（3 键）的**超集**——「导出行集合 == 当前筛选后可见集合」在**分组模式**下严格成立，在**平铺模式**下导出行集为筛选结果超集（多消费 6 个分组专属键），此为有意口径（规格 §2.1 未区分模式），缺口本身登记不修复。
 3. **前端 `asset_contract→contract_code` 映射仅分组模式存在**（assetGroupedFilters.ts:69-72）：平铺模式 SearchBar 无该 UI 键，透传时无此键，两侧口径自洽。
 
@@ -13652,8 +13654,14 @@ BF-261（本条来源批，受控栈帧摘要已落地）、`config/settings/bas
 ### 三、残余段（P1 登记，不在本批修复）
 
 1. **Contract / Unregistered 补 `search_fields`**：`contract_view.py:102` 与 `unregisteredasset/views.py:144` 均声明 SearchFilter 却无 `search_fields`，列表与导出关键词均无效（导出==列表，非导出缺陷）；修复属新增搜索能力且触发基线三源同步义务（`api-schema-baseline.json` 重导 + `docs/api_field_annotations.json` + `generate_api_field_reference.py --check`，BF-249 义务）→ **另案**。
+
+   ✅ **2026-12-30 销项指针（BF-274 验证段 A）**：已补 `search_fields`——`contract_view.py` 三字段（对齐 `asset_admin.py:74`）+ `unregisteredasset/views.py` 七同表字段（注释固化禁 `discovery_person__*` 跨表键，防悬空 FK JOIN 丢行）；契约护栏 8/1/1/2→**10/1/1/0**（`NO_SEARCH_ENDPOINTS` 退役）。指针：backend `9e49229` + 父仓 `2fb9118`。
 2. **平铺 `asset_contract`→导出 `contract_code` 缺口**：`combine_search_params.py:24-32` `FIELD_FILTER_KEYS` 含 `asset_contract`（模糊匹配），导出端 `AssetGroupQuerySerializer` 仅声明 `contract_code`（精确）——平铺组合搜索按合同编码模糊筛选时导出漏该条件；与 3 键 vs 10 键超集一并沿用 BF-262 §四登记口径 → **另案**。
+
+   ✅ **2026-12-30 销项指针（BF-274 验证段 B）**：`FLAT_EXPORT_DELTA_KEYS` 计算式单源（差集恰 6 键：`asset_contract`/`asset_storage_name` 模糊 + `asset_type`/`asset_storage`/`asset_contract_code` 精确 + `asset_current_status__in` 多状态）叠加导出基集，平铺组合搜索键「导出==当前筛选后可见集合」恢复对称（12 例行集等值实证）；`apply_combine_filters` 精确链传副本防 pop。指针：backend `ede8c6a`。
 3. **规格 09 §2.3 异步/同步分歧**：≤5000 异步 vs 10000 同步流式独立分歧 → **另案**，不混入本批。
+
+   ✅ **2026-12-30 销项指针（BF-274 验证段 C）**：规格 09 §2.3 已按方案 A「实现即规格」修订（V1.1）：≤10000（`EXPORT_MAX_ROWS`）/ 400 文案 / 同步流式 / `limit-offset` 分批 / 临时文件随响应关闭清理；异步化不混入。
 
 ### 四、关联
 
@@ -13878,3 +13886,63 @@ BF-270 :13680 原文「pip-audit 命中 `Django==6.0.8` 16 个新披露 CVE（fi
 3. **08-部署与环境配置.md:326/:329/:339 三处 /app/scripts/* 失实路径**：容器内实际为根目录脚本名（/verify.sh、/backup_status.sh、/restore_test.sh，Dockerfile COPY 在案），且 :329 直跑 backup_status.sh 仅触发 usage 打印——本批不改，登记待后续文档批处置。
 
 *登记人：AtomCode ｜ 状态：【待验证】，2026-12-30（13 文件代码已落地 + 本地验证矩阵全绿；翻牌须按订正后证据清单 P7-1~P7-4 生产窗口实机回填并登记证据链接，本条不代翻 BF-002~005）*
+
+---
+
+## BF-274【已关闭】BF-268 §三 P1 三项残余收口——Contract/Unregistered 补 search_fields + 平铺组合筛选导出 delta 6 键对称 + 规格 09 §2.3 口径统一（方案 A）｜来源：BF-268 §三（:13652-13656）P1 残余段 + BF-262 §四-1（:13389）
+
+> **登记口径**：单一 BF-274 编号、A/B/C 三验证段硬隔离（序列门禁：A 零 diff 未证不进 B；B 基线唯一 hunk 未证不进 C；C 账本面不降格）；CT-4 先红后绿；跨端契约**加法变更**（export 端点 +6 可选 query 参数，非破坏），走基线三源同步（BF-249 义务）。**编号登记前重扫**：活账本最新 BF-273（:13818【待验证】），BF-274 空闲（活账本内 grep 零命中；代码内命中均为本批新增注释与提交信息自引）。G-11 纪律：本条目主题词与受限措辞不同行共存。
+
+### 一、销项对照（BF-268 §三 三项 P1 → 三验证段）
+
+| # | P1 残余（BF-268 §三） | 销项验证段 | 提交指针 |
+|:--|:--|:--|:--|
+| 1 | Contract / Unregistered 缺 `search_fields`（双侧无搜索） | A | backend `9e49229` + 父仓 `2fb9118` |
+| 2 | 平铺 `asset_contract` 等 6 键导出静默丢弃（delta 缺口） | B | backend `ede8c6a` |
+| 3 | 规格 09 §2.3 ≤5000 异步 vs 实现 10000 同步流式分歧 | C | 父仓本批（规格 09 V1.1 + 账本 + AGENTS v3.9.9） |
+
+### 二、验证段 A（销项 1/3）：Contract/Unregistered 补 `search_fields`（search 端点 8→10）
+
+**实现（backend `9e49229`，3 文件）**：
+1. `apps/assetmanagement/views/contract_view.py:102` 后新增 `search_fields = ["contract_code", "contract_name", "supplier_name"]`（对齐 `apps/assetmanagement/admin/asset_admin.py:74` 同组字段）。
+2. `apps/unregisteredasset/views.py:144` 后新增 7 个**同表**字段（`unregistered_code` / `asset_name` / `asset_brand` / `asset_specification` / `discovery_location` / `discovery_person_name_snapshot` / `discovery_person_jobcode_snapshot`）；注释固化禁 `discovery_person__*` 跨表键——`DO_NOTHING` 悬空 FK 跨表 `__icontains` JOIN 静默丢行，改用同表快照列。
+3. 新建 `apps/assetmanagement/tests/test_export_search_fields_scope.py`（6 例，CT-4 先红后绿）：search 收窄 list==export 行集等值 ×2（红实证：修复前 list 收窄而 export 全量）+ `keyword` 误键静默忽略 ×2 + RBAC 不放宽 ×2。夹具 token 互不为子串（icontains 判别力校准）。
+
+**护栏收口（父仓 `2fb9118`，3 文件）**：`scripts/check_export_search_key_contract.py` Contract/Unregistered 入 `SEARCH_ENDPOINTS`、`NO_SEARCH_ENDPOINTS` 与 no_search 分发退役、PASS 口径 8/1/1/2→**10/1/1/0**（双侧无关键词态清零）、`BE_ACTION_EXCLUDES` 保留；`scripts/tests/test_check_export_search_key_contract.py` 夹具翻转 post-fix 形态（缺 `search_fields` 即红）；`.github/workflows/ci.yml:74` 注释同步 10/1/1/0。
+
+**验证**：新 6 例先红后绿 + 导出域回归 112 passed；ruff check / ruff format --check / `--select C90` / mypy --strict / `manage.py check` 全绿；**spectacular 我方零 diff**（`search` 参数由 SearchFilter 既有声明产出，字段名不入 schema）；契约护栏 **[PASS] 10/1/1/0**；scripts/tests 324 passed；pre-commit 7 护栏全过。
+
+### 三、验证段 B（销项 2/3）：平铺组合筛选导出 delta 6 键对称
+
+**缺口形态**：平铺列表组合搜索（`combine_search` 13 键，`useAssetListConfig.ts:93` 确有 `asset_contract` UI 键）与导出基集（`SUMMARY_FILTER_PATHS` 10 键）不同源——6 键列表生效、导出静默丢弃，「导出行集合 == 当前筛选后可见集合」在平铺组合搜索键上被破坏（导出偏大）。
+
+**delta 键单源（计算式非字面量，OS-5 自跟随）**：`views/_grouped_filters.py:66` `FLAT_EXPORT_DELTA_KEYS = (FIELD ∪ EXACT ∪ {STATUS_IN}) − SUMMARY_FILTER_PATHS`，当前恰 6 键：`asset_contract` / `asset_storage_name`（模糊）+ `asset_type` / `asset_storage` / `asset_contract_code`（精确）+ `asset_current_status__in`（多状态）。落点裁决（用户拍板）：归「请求解析」职责模块，不塞 `combine_search_params` 白名单单源（其自我限定为 combine_search 白名单 + OpenAPI 声明）。
+
+**实现（backend `ede8c6a`，7 文件）**：
+1. `selectors/asset_selector.py` 公开入口 `apply_combine_filters(queryset, field_filters, exact_filters)`：模糊 Q + `_apply_exact_filters(queryset, dict(exact_filters))` **副本防就地 pop**（原 :63/:114 两处 `pop` 污染调用方字典）；`combine_search` 保留 `none()` 空守卫后委托，`select_related` 留在 `combine_search`。
+2. `views/_grouped_filters.py` `parse_flat_export_filters(request) -> (grouped, delta_field, delta_exact)`：grouped 走 `AssetGroupQuerySerializer`（10 键 + `no_contract` 互斥 400，BF-262 语义零回退）；delta 两链复用 `parse_combine_search_params` 白名单词典解析（DR-1 禁另写映射表）；`no_contract=true` 与 `asset_contract` 同传得自然空集（AND 叠加 fail-closed）。
+3. `schemas/asset_action_schemas.py` `build_flat_export_schema(keys)`（BR-6 收纳口：参数包收进 schema 模块，`asset_view.py` 491/500）+ `build_flat_export_delta_parameters(keys)`（描述取 `_PARAM_DESCRIPTIONS` 单源，enum 与 `_combine_search_parameters` 同口径，`__in` 不枚举）。
+4. `views/asset_view.py` 类属性 `flat_export_delta_keys = FLAT_EXPORT_DELTA_KEYS`（schema/视图/契约三用单源）+ `_export_base_queryset` 叠加 delta 两链 + `export_excel` 覆写 `@extend_schema(**build_flat_export_schema(...))`（docstring 逐字保真 mixin 不变量注释）。
+5. `tests/test_export_flat_filters.py` 12 例（delta 模糊/精确/多状态行集等值、`no_contract` 互斥空集、误键忽略、分组模式零回退）+ `test_employee_openapi_contract.py` 键集断言泛化（消费 `flat_export_delta_keys`）。
+
+**三源同步（BF-249 义务）**：`api-schema-baseline.json` **唯一 hunk** = `/api/v1/assets/assets/export/` +6 query 参数（spectacular 原生 indent=4 输出，无关 departments/employees hunk 回退保留，49 insertions / 1 deletion）；`generate_api_field_reference.py --check` 与 `check_api_doc_consistency` 全过。
+
+**验证**：新 12 例 + 导出域 40 + 契约 196 passed；前端 type-check / lint:ci / format:check / test:coverage 3293 passed 全绿；ruff / C90 / mypy --strict / manage.py check 全绿；BR-6 491/500。
+
+### 四、验证段 C（销项 3/3）：规格 09 §2.3 口径统一（方案 A「实现即规格」）
+
+**修订（`Project_Requirements/01-业务需求/09-数据导入导出规范.md`，V1.0→V1.1）**：§2.3 表按运行时口径重写——文件大小限制 ≤10000 条（`EXPORT_MAX_ROWS`，前后端同源镜像），超过返回 400「导出数据量(N)超过上限10000，请缩小筛选范围」；生成方式**同步流式**响应（服务端写盘 → 流式回传 → 响应关闭即删），无异步任务、无下载链接轮询；新增分批导出行（`?limit=` / `?offset=`，`limit` 钳制 10000，任一提供即跳过总量拒绝）；保留期限改「无独立留存，临时文件随响应 `close()` 即时清理」（24h 保留池无实现）。:160 注记转历史留档 + 追加「✅ 2026-12-30 收口指针（BF-274 批次 C，方案 A）」；修订历史加 V1.1 行；头部版本升级。**异步生成 + 轮询下载链接 + 24h 保留池不采纳**（仓内无任务队列依赖，改造面涉及任务持久化 / 文件存储 / 轮询端点 / 前端轮询 / §1.3 响应契约，成本收益不成比例）；如产品未来要求异步化，另立需求批次，不回写本表。
+
+### 五、验证矩阵（本地实跑，权威以 CI 为准）
+
+- **CT-4 先红后绿**：验证段 A `test_export_search_fields_scope.py` 6 例先红后绿；验证段 B `test_export_flat_filters.py` 12 例先红（delta 键导出被丢）后绿。
+- **验证段 A**：6+112 passed / spectacular 我方零 diff / 护栏 [PASS] 10/1/1/0 / scripts/tests 324 passed / pre-commit 7 护栏全过。
+- **验证段 B**：12+40+196 passed / 三源同步（基线唯一 +6 hunk、两脚本 `--check` 过）/ 前端四件套 3293 passed / BR-6 491/500。
+- **验证段 C**：账本侧三脚本（`check_ledger_consistency` / `check_stale_pending` / `check_duplicate_invariants`）+ 文档门禁全跑不降格（实录见提交）。
+- **跨端契约**：export 端点 +6 query 参数为加法（可选参数，非破坏），M-3 oasdiff 留 CI 权威；前端 3293 passed 直证消费侧无回归。
+
+### 六、销项指针与关联
+
+BF-268 §三-1/2/3 与 BF-262 §四-1 销项指针随本条同批落账（加法追加，历史原文不回写）；规格 09 :160 注记已挂收口指针。关联：BF-268（P1 残余段来源）、BF-262（§四-1 残余来源 + FilteredExportMixin 不变量 1）、BF-249（基线三源义务）、DR-1（键名单源）/ DR-3（分层）、CT-4（先红后绿）、BR-6（长度护栏）、OS-5（文档==运行时）、G-11（文档纪律）、B12（行级隔离）。**明确不做**：异步化改造（如需另案）、`asset_view.py` DjangoFilterBackend 3 键平铺列表缺口（BF-262 §四-2 登记口径不变）、前端无关在途工作（backend 5 修改 + 2 未跟踪、父仓未跟踪文档一律不入暂存区，父仓永不暂存 gitlink）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-30（A/B 两验证段落地 + C 规格收口 + 四处销项指针；backend `9e49229`/`ede8c6a` + 父仓 `2fb9118` + 本批父仓提交；push 待用户执行，CI 权威回查随盯）*
