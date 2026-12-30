@@ -21,7 +21,8 @@
 ```bash
 # 0. 备份前置（回滚的唯一安全网，先于一切变更）
 #    数据库 dump（按 docker/backup/ 既有脚本口径）+ 记录当前镜像 SHA
-docker compose exec db pg_dump -U <user> <dbname> > backup_$(date +%Y%m%d_%H%M%S).sql
+#    【BF-273 订正】服务名为 postgres（docker-compose.yml:72），非 db
+docker compose exec postgres pg_dump -U <user> <dbname> > backup_$(date +%Y%m%d_%H%M%S).sql
 CURRENT_SHA=$(docker inspect --format '{{.Config.Image}}' <web容器> | awk -F: '{print $NF}')
 echo "当前生产镜像 SHA: ${CURRENT_SHA}"   # 留痕，回滚失败时据此恢复
 
@@ -34,14 +35,19 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml stop web
 docker run --rm <目标镜像> ./manage.py migrate --plan
 
 # 3. 切换镜像到目标回滚版本（sha 标签，非 latest——latest 会被新部署覆盖）
-#    编辑 docker-compose.prod.yml 的 web.image 为 ghcr.io/aquarius-cc/asset-management-backend:<目标SHA>
+#    【BF-273 订正】docker-compose.prod.yml:14 用 ${IMAGE_TAG:-latest} 变量，
+#    不改编排受控文件，改为在 .env 设置 IMAGE_TAG 后仅重建 web：
+#    .env 中设 IMAGE_TAG=ghcr.io/aquarius-cc/asset-management-backend:<目标SHA>
+docker compose -f docker-compose.yml -f docker-compose.prod.yml config --format json | grep -o '"image":[^,]*'   # 断言合并解析后镜像 tag 为目标 SHA 并留痕
 
 # 4. 执行迁移（仅当 --plan 显示有逆向迁移且已通过下界检查）
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d web
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps web
 docker compose exec web ./manage.py migrate <app_label> <目标迁移号>
 
 # 5. /health/ 断言（回滚成功的机器判据）
-curl -fsS http://localhost/api/v1/health/   # 以实际 health 端点为准
+#    【BF-273 订正】实际端点为 /health/（config/urls.py:114；nginx 模板
+#    default.conf.tpl:170 的 location /health/），无 /api/v1/health/ 前缀
+curl -fsS http://localhost/health/
 #    非 200 或响应体异常 → 回滚失败，执行 §4 失败恢复
 
 # 6. 留痕（[HALT] 纪律）：记录回滚耗时、目标 SHA、--plan 输出、/health/ 响应
@@ -103,3 +109,4 @@ curl -fsS http://localhost/api/v1/health/   # 以实际 health 端点为准
 ---
 
 *登记人：AtomCode ｜ BF-262 阶段 6 补齐新建，2026-12-27*
+*BF-273 订正（2026-12-30）：§2 三处与现行编排不符——① 步骤 0 服务名 db→postgres（docker-compose.yml:72）；② 步骤 3 改编排文件→.env 设 IMAGE_TAG（docker-compose.prod.yml:14 为 ${IMAGE_TAG:-latest} 变量）+ config --format json 镜像 tag 断言留痕 + up -d --no-deps web；③ 步骤 5 /api/v1/health/→/health/（config/urls.py:114；default.conf.tpl:170）。依据：P7-4 验收前文档审读，BF-273 封版记录。*

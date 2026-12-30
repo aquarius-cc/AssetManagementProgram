@@ -13812,3 +13812,69 @@ BF-270 :13680 原文「pip-audit 命中 `Django==6.0.8` 16 个新披露 CVE（fi
 **CI 绿实证（四链全绿，headSha 2b9ffc7 核对一致，2026-12-29）**：① **CI Pipeline run 52526436199** → **16/16 job success（conclusion=success）**，含 CI 汇总；后端测试+覆盖率 / 前端测试+覆盖率 / M-3 oasdiff / mypy / C90 / ruff 等 13 项先行绿，变异测试终态绿；② **Dependency Security Scan run 52526436300** → **conclusion=success**（依赖变更探测 / 密钥泄露扫描 / Node.js 依赖安全审计 / Python 依赖安全审计 / Security 汇总全 success，每周安全报告 skipped 属非 schedule 正常）——**BF-272 核心目标达成**：pip-audit 双 requirements 带双豁免 exit 0（Django 16 CVE + pillow CVE-2026-137940 豁免生效）、npm audit 0 high（axios ^1.23.0 + overrides unzipper ^0.12.5）；③ **Migration Safety Check run 52526436416** → success；④ **CD Pipeline run 52530263394**（workflow_run 派生）→ **conclusion=success**（部署门禁校验 / Docker Build & Push / Prune Old Images 全 success）——双名单 `RECHECK_NAMES`（Dependency Security Scan + Migration Safety Check）回查通过，**部署链恢复**（BF-270 §四④ 登记的 CD 拒绝部署面就此消解）。security-summary 结论：`安全门禁通过`。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-29（方案落地 + 本地验证矩阵全绿 + CI 四链全绿实证；pillow 豁免经用户拍板登记；部署链恢复直证）*
+
+---
+
+## BF-273【待验证】BF-002~005 生产窗口验收前置缺口收口——备份体系六缺陷修复 + 告警九规则扩展 + WS/回滚 SOP/证据模板文档订正｜来源：BF-262 证据清单模板（docs/BugFixed/生产窗口证据清单模板-BF262.md）实机验收前代码审读
+
+> **登记口径**：BF-002~005 四条【待验证】不能只跑验收清单收口——代码审读发现 6 处阻断验收或制造假绿的实质缺口 + 2 处低成本加固 + 告警掩蔽/竞态/redis-media 逾期盲区，全部先补齐再按证据清单实机留痕翻牌。**本条不翻 BF-002~005 的【待验证】**，翻牌仍须按证据清单 P7-1~P7-4 实机回填。方案经多轮封版（方案 B 长宽限不播种假戳 / 路线 B 域推导 media_backup.sh 零改动 / 既有三规则零改动 / Q1 严格 8d / Q2 严格 RESTORE_OK），**编号登记前重扫**：BF-273 全仓 grep 零命中空闲。G-11 纪律：主题词与受限措辞不同行共存。
+
+### 一、修复清单（13 文件 = 子模块 asset_management_backend 9 + 父仓 4）
+
+**子模块（9）**：
+1. `docker/backup/Dockerfile`——:6 apk 追加 `redis`（postgres:16-alpine 基镜像无 redis-cli，redis_backup.sh --rdb 依赖，原容器内必然 command not found，P7-2 #2 不可能过）；:15 chmod 清单追加 /backup_status.sh（防宿主 git 执行位丢失致 --selftest 直跑 permission denied，与 source 调用互为冗余）；构建断言 `redis-cli --version` 留部署窗口（本地无 Docker，不伪造）。
+2. `scripts/backup_status.sh`——核心改造：① 域解析三级优先级 `BACKUP_DOMAIN 环境变量 > 显式第二参数 > basename case 映射`（backup.sh→pg、redis_backup.sh→redis、media_backup.sh→media、verify.sh|backup_verify.sh 双名→verify、restore_test.sh→drill），三来源一律经 pg|redis|media|verify|drill 白名单校验，未知域拒写时间戳仅累计聚合 failures（防 . / 等字符入 Prometheus 指标名）；② 指标键：legacy `backup_last_success_timestamp` 收窄为 **pg 域独占刷新**（消除三域任一成功即刷戳的告警掩蔽）、`backup_failures_total` 维持全域聚合单点自增（既有语义零改动）；分域四组 `backup_<domain>_last_success_timestamp`(gauge) + `backup_<domain>_failures_total`(counter)，domain ∈ redis|media|verify|drill；③ **时间戳键按需写入、严禁缺失补 0**（否则 time() - 0 立即为真致新域首告提前误触发），域失败只累计 failures，缺失戳由 absent() 规则兜底；④ 合并写入：awk 仅提取既有数值→全量重生成每指标唯一 HELP/TYPE 块（textfile 解析器不接受重复块）→文件缺失则创建、域键缺失则追加、绝不覆盖其他域既有键→tmp→mv 原子替换 644；⑤ 并发：flock **独立 fd 8**（调用方已占 fd 9 如 backup.sh:34，source 同 shell 复用 9 会覆盖外层锁句柄）+ `flock -w 10` 等待重试（初版 -n 非阻塞经 WSL 并发自测实证丢计数：8 并发仅记 1，改等待后 8/8 完整）+ `command -v flock` 降级分支 + 修复 :34 注释与实现不符（原注释自称 flock 实际无锁）；⑥ `--selftest` 七断言：顺序多域写键全集/计数、禁补 0（失败-only 写后其他域戳键必须缺席）、HELP/TYPE 唯一性、并发计数完整（flock 在场）或键全集不丢（降级）、未知域白名单拒写。
+3. `config/alert_rules.yml`——**既有三规则（BackupOverdue/BackupFailed/BackupMetricsMissing）一字不改**；asset_mgmt_backup_alerts 组追加**九条**（均 warning）：BackupVerifyOverdue（>7*86400 + for 1d，累计 8d）/BackupVerifyMetricMissing（absent + for 8d）/BackupRestoreDrillOverdue（>90*86400 + for 5d，累计 95d）/BackupRestoreDrillMetricMissing（absent + for 95d）/BackupRedisOverdue、BackupMediaOverdue（>90000 + for 10m，对齐 pg 25h 口径）/BackupRedisMetricMissing、BackupMediaMetricMissing（absent + for **2d**——日频周期 1d+24h 容错，for 1d 恰等于周期会在部署错过当日 cron 时首跑前误报）/BackupTextfileStale（文件级 mtime 最后防线，`> 7 * 86400` + for 1d，**标签名 file/filename 留实机核对**，占位 LABEL_PLACEHOLDER_TBD，写错标签静默匹配空集）。宽限铁律（for = 最大预期周期 + 容错宽限）、逾期与缺失分离（textfile 持续暴露旧值，absent 单条覆盖不了「文件在但戳长期不刷新」）、不播种假戳、短期失败由 BackupFailed 聚合捕获——全部固化入 YAML 注释。
+4. `scripts/restore_test.sh`——① source 守卫 + EXIT trap **置于参数校验之前**（参数缺失也记 drill 失败）；② createdb 捕获 CREATEDB_RC 不再 `|| true`；③ pg_restore 捕获 PG_RESTORE_RC 写入报告；④ **严格 RESTORE_OK = createdb_rc==0 且 pg_restore_rc==0**（封版拍板；原 :18 RESTORE_OK 死变量从未赋值、:86 判定仅 DURATION+TABLE_COUNT，空恢复/半恢复仍报「✅ 演练通过」直接违背 P7-2 #4）；⑤ 四条件判定 RESTORE_OK && DURATION<3600 && TABLE_COUNT>0 && ASSET_COUNT>0，各计数数值格式校验；⑥ 去 2>/dev/null 盲点，stderr 留存 restore_test_*.stderr.log 入报告（假红可诊断）。
+5. `scripts/backup_verify.sh`——source 守卫 + EXIT trap 走 verify 域（原无告警链接入，周检失败对 BackupFailed 静默）；退出码语义保持。
+6. `docker/backup/crontab`——季度行空备份显式守卫：先取 LATEST，空则 echo + exit 1（原 `$(ls ...)` 空参数靠 `${1:?}` 隐式拦截，失败语义晦哑）；已知行为登记：空备份分支不调演练也不写 drill failures，由 BackupOverdue/BackupFailed 与 BackupRestoreDrillMetricMissing(95d) 兜底。
+7. `scripts/backup.sh`——trap 显式传 pg 通道（唯一刷 legacy 戳者）；pg_dump 改 `full_$DATE.dump.tmp` 先写再 mv（防季度演练 ls full_*.dump 读到半写文件；失败保留 .tmp 不影响 find 清理，glob 不匹配 .dump.tmp）。
+8. `scripts/redis_backup.sh`——trap 显式传 redis 通道；删 AUTH_ARGS，`REDISCLI_AUTH` 环境变量替代 `-a` 命令行传密（避免密码入 ps；空密码显式 unset 防外部残留空值认证副作用）。
+9. `apps/notification/consumer.py`——:90 group_add 移到 :94 accept 之后（卫生性修正：避免 accept 失败路径下已入组；越权连接在认证段 :80-88 已提前 return 与本移无关；**不改 accept-then-close**——那会给越权连接建立握手）。
+
+**父仓（4）**：
+10. `docs/RollbackSOP.md`——§2 三处与现行编排不符订正：① 步骤 0 服务名 db→postgres（docker-compose.yml:72）；② 步骤 3 「编辑 docker-compose.prod.yml 的 web.image」→「.env 设 IMAGE_TAG=目标SHA」（prod.yml:14 实为 ${IMAGE_TAG:-latest} 变量）+ 追加 `config --format json` 镜像 tag 断言留痕 + `up -d --no-deps web`；③ 步骤 5 /api/v1/health/→/health/（config/urls.py:114；default.conf.tpl:170）；文末 BF-273 订正登记。
+11. `docs/BugFixed/生产窗口证据清单模板-BF262.md`——P7-1 头部「33 个单测过」订正为实测口径（BF-262 时点历史记录；当前 pytest apps/notification/ 实测 127 passed，test_ws_consumer.py 22 用例）；P7-1 #3/#4 判据订正为「HTTP 403 握手拒绝 + 后端日志 missing token / jobcode mismatch」（Daphne 对 accept 前 close 只回 403，应用层 4401/4403 由 test_ws_consumer.py:104/:129 固化，浏览器侧无法取得）；P7-2 #5 订正为双态核验（失败注入实收 BackupFailed + 恢复卡；BackupOverdue 不实机触发——>90000s+for 10m 需 25h10m 物理不可达，以 /api/v1/rules active + 指标新鲜度查询留痕）；P7-3 #4 加注先实测统一口径（MA-14 实测 422.8KB 与 <300KB 冲突，>300KB 走 element-plus 拆分或负责人书面拍板，禁止静默放宽）、#5 按现行三域口径勿期望 604KB echarts 独立 chunk。
+12. `docs/BugFixed/Bug修复活账本.md`——本条 BF-273。
+13. `AGENTS.md`——v3.9.7→v3.9.8 + §10 变更日志（零迁移、零 schema 漂移、零跨端契约变更）。
+
+### 二、设计决策登记（多轮封版）
+
+| 决策 | 结论 | 依据 |
+|:--|:--|:--|
+| 告警掩蔽消除方式 | legacy 戳收窄 pg 独占 + 分域独立戳，**既有指标名与三规则零改动** | 优于改名方案：10-监控告警SOP.md 排障指令零漂移，避免改名触发 absent() 30m 误报与 increase() 计数空窗 |
+| 宽限方案 | **方案 B**（长 for + 登记依据），不播种假戳 | 播种是「从未发生过的成功」且需部署时程序性环节，漏做即回到误报原点 |
+| 逾期/缺失分离 | 各域逾期（time()-戳）与缺失（absent）双规则并行 + 文件级 mtime 最后防线 | textfile 持续暴露旧值，absent 单条覆盖不了「文件在但戳长期不刷新」；redis/media 逾期盲区对称补齐（pg 收窄后原无任何规则盯这两域） |
+| 域接线 | **路线 B**（函数内自动推导，media_backup.sh 零改动） | 13 文件清单成立；case 映射双名覆盖 + 白名单校验防非法字符 |
+| RESTORE_OK | **严格**：createdb 与 pg_restore 退出码均须 0 + stderr 留存 | 宁可季度演练偶发假红（安全方向）不可半恢复假绿 |
+| flock | 独立 fd 8 + `flock -w 10` 等待 + 降级分支 | fd 9 已被调用方占用；-n 非阻塞经 WSL 并发自测实证丢计数（8 并发记 1），等待重试后 8/8 |
+| TextfileStale 阈值 | 严格 8d（> 7 * 86400 + for 1d），与 verify 对齐 | 原文 >8d+for 1d 实际约 9d 突兀 |
+
+### 三、语义变化登记
+
+- `backup_last_success_timestamp` 语义从「三域任一成功刷新」收窄为「**pg 全量备份成功**」——BackupOverdue 25h 判据自此真实反映 pg 全备逾期（原有 redis/media 成功刷新掩蔽 backup.sh 失败的窗口消除）；`backup_failures_total` 聚合语义不变。
+- crontab 季度行空备份分支不写 drill failures（已知行为，兜底规则已登记）。
+
+### 四、验证矩阵（2026-12-30 本地实跑，权威以 CI/生产为准）
+
+- **bash -n**：backup_status.sh / restore_test.sh / backup_verify.sh / backup.sh / redis_backup.sh 全过；
+- **--selftest**：Windows bash（无 flock，降级分支）PASS；**WSL（flock 在场）并发分支 PASS**——初版 `flock -n` 在 WSL 实证并发丢计数（8 并发仅记 1，SELFTEST FAIL 如实捕获），改 `flock -w 10` 后 8/8 完整，双模式全绿；
+- **alert_rules.yml**：`yaml.safe_load` 解析过，asset_mgmt_backup_alerts 组 12 规则（既有 3 + 新增 9）计数与命名逐项核对一致；PromQL 人工复核（TextfileStale `> 7 * 86400` 乘号在场）；
+- **consumer.py**：ruff check / ruff format --check / mypy 全过；**pytest apps/notification/ 实测 127 passed**（6 warnings 为既有 asgiref/teardown 噪声，非本批引入；test_ws_consumer.py 22 用例含 :212 组播锚点全绿，group_add 后置无时序回退）；
+- **仓根护栏**：check_file_length_guard / check_function_length_guard / check_dockerfile_copy_paths / check_duplicate_invariants / check_stale_pending 全 rc=0。
+
+### 五、部署窗口断言项清单（本地无 Docker/S3/生产环境，不冒充已验证）
+
+1. backup 镜像重建后 `docker run --rm --entrypoint sh <img> -c 'redis-cli --version'` 断言；
+2. 逐脚本 docker exec 实跑（/backup.sh、/redis_backup.sh、/media_backup.sh、/verify.sh、/restore_test.sh）+ 失败注入 BackupFailed 实收；
+3. PromQL 实机查询 + **node_textfile_mtime_seconds 标签名核对**（curl :9100/metrics | grep，file/filename 二选一后替换 alert_rules.yml 的 LABEL_PLACEHOLDER_TBD，**核对完成前 BackupTextfileStale 关联部署断言不得关闭**）；
+4. 新增九规则首周期行为观察（absent()/mtime 触发时机与宽限铁律一致性）；
+5. P7-1~P7-4 按订正后证据清单实机留痕，BF-002~005 逐条 ☐→☑ 回填 + 本账本登记证据链接后方可翻【已关闭】；任一失败【待验证】+[HALT]。
+
+### 六、遗留事项登记
+
+1. **既存 BackupMetricsMissing 首跑前误报**（alert_rules.yml:190-194，absent + for 30m）：全新部署 backup 容器后首跑前最长 24h 内该规则会误报——与日频守卫同因，属**既存行为**，本批「既有三规则零改动」纪律不动它，留后续批次处置；
+2. **redis-cli --rdb / aws s3 cp 无超时挂死盲区**（redis_backup.sh:48/:64 等）：挂死时进程不退出、EXIT trap 不触发、任何指标不写——九规则已覆盖检测面（逾期+缺失+文件级），timeout 前缀加固**默认不加待拍板**（注意：redis_backup.sh 已在清单内，media_backup.sh 不在——若拍板且覆盖 media 则清单变 14 文件）；
+3. **08-部署与环境配置.md:326/:329/:339 三处 /app/scripts/* 失实路径**：容器内实际为根目录脚本名（/verify.sh、/backup_status.sh、/restore_test.sh，Dockerfile COPY 在案），且 :329 直跑 backup_status.sh 仅触发 usage 打印——本批不改，登记待后续文档批处置。
+
+*登记人：AtomCode ｜ 状态：【待验证】，2026-12-30（13 文件代码已落地 + 本地验证矩阵全绿；翻牌须按订正后证据清单 P7-1~P7-4 生产窗口实机回填并登记证据链接，本条不代翻 BF-002~005）*
