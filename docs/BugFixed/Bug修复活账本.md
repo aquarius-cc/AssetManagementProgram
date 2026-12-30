@@ -13615,7 +13615,7 @@ BF-261（本条来源批，受控栈帧摘要已落地）、`config/settings/bas
 
 ---
 
-## BF-268【进行中】导出「当前筛选结果」前端取参键单源收口——searchParamName 机制 + 对称护栏 + 文案订正｜来源：BF-255（:13075）/ BF-262（:13312）派生（BF-262 落地批的前端取参键单源收口）
+## BF-268【已关闭】导出「当前筛选结果」前端取参键单源收口——searchParamName 机制 + 对称护栏 + 文案订正｜来源：BF-255（:13075）/ BF-262（:13312）派生（BF-262 落地批的前端取参键单源收口）
 
 > **登记口径**：本条为 **BF-262 方案 B 落地批的前端取参键单源收口**——纯前端键名单源（`searchParamName` 机制）+ 对称护栏（前端行为级断言 + 后端 HTTP 等值用例）+ 文案订正（9 处「导出全部」→「导出全部（当前筛选条件）」）；零后端运行时改动、零迁移、零基线漂移。**编号登记前重扫**：活账本最新 BF-267（:13502【待决策】），BF-268 空闲（活账本内 grep 零命中；代码内仅本批新增注释引用）。G-11 纪律：本条目主题词与待定措辞不同行共存，不触拦截词。
 
@@ -13633,6 +13633,12 @@ BF-261（本条来源批，受控栈帧摘要已落地）、`config/settings/bas
 - **双侧无搜索能力（1 个）**：Contract——SearchFilter 无 `search_fields`，列表与导出关键词都无效（导出==列表，非导出缺陷，P1 登记）；
 - **对称正常（1 个）**：Asset 平铺——列表/导出均 `keyword`（`useAssetListConfig.ts:167` → `asset_view.py:151`）。
 
+> **BF-268 复核定正（2026-12-30）**：上表「P0 同向 9 个」与「双侧无搜索 1 个」口径失准。经契约护栏脚本设计期只读核验，真实键契约为 **8/1/1/2**：
+> - **8 个 search 端点**：Damaged/Recycle/Waste/Repair/HardDiskSN（类属性 `search_fields`）+ Broken/Lost/Found（`_lifecycle_base.py:101-103` property + `search_fields_extra` 合并）；
+> - **2 个手读 keyword**：OutAsset（`out_asset_view.py:107` `query_params.get`）、Asset 平铺（`asset_view.py:151` `request.GET.get`——写法不同）；
+> - **2 个双侧无关键词（P1）**：Contract、Unregistered（`unregisteredasset/views.py:144` 声明 SearchFilter 但全 app 无 `search_fields`，`get_queryset:170-172` 不读关键词，`core/schema.py:142-144` 佐证）——搜索能力缺失，非导出错位，运行时零改动口径不变。
+> 订正出处：`check_export_search_key_contract.py` 契约表内嵌 8/1/1/2 口径 + 项目 memory `m-6b569430`。
+
 ### 二、实施清单（7 步，已完成 1-4，进行中 5，待 6-7）
 
 1. **闭合中间态（3 文件）**：`useSmartListConfig.ts` :67 解构补默认 `searchParamName = 'search'` + 产出 config 透传 + :122 改计算键 `{ [searchParamName]: keyword, ... }`；`useAssetListConfig.ts` 与 `OutAssetDetails.vue:196` 显式 `searchParamName: 'keyword'`；`usePaginationSearch.ts:61` 注释 BF-263→BF-268（撞号订正，BF-263 已被 mark_read 类型漂移立案占用 :13426）。
@@ -13645,7 +13651,7 @@ BF-261（本条来源批，受控栈帧摘要已落地）、`config/settings/bas
 
 ### 三、残余段（P1 登记，不在本批修复）
 
-1. **Contract 补 `search_fields`**：`contract_view.py:102` 声明 SearchFilter 却无 `search_fields`，列表与导出关键词均无效（导出==列表，非导出缺陷）；修复属新增搜索能力且触发基线三源同步义务（`api-schema-baseline.json` 重导 + `docs/api_field_annotations.json` + `generate_api_field_reference.py --check`，BF-249 义务）→ **另案**。
+1. **Contract / Unregistered 补 `search_fields`**：`contract_view.py:102` 与 `unregisteredasset/views.py:144` 均声明 SearchFilter 却无 `search_fields`，列表与导出关键词均无效（导出==列表，非导出缺陷）；修复属新增搜索能力且触发基线三源同步义务（`api-schema-baseline.json` 重导 + `docs/api_field_annotations.json` + `generate_api_field_reference.py --check`，BF-249 义务）→ **另案**。
 2. **平铺 `asset_contract`→导出 `contract_code` 缺口**：`combine_search_params.py:24-32` `FIELD_FILTER_KEYS` 含 `asset_contract`（模糊匹配），导出端 `AssetGroupQuerySerializer` 仅声明 `contract_code`（精确）——平铺组合搜索按合同编码模糊筛选时导出漏该条件；与 3 键 vs 10 键超集一并沿用 BF-262 §四登记口径 → **另案**。
 3. **规格 09 §2.3 异步/同步分歧**：≤5000 异步 vs 10000 同步流式独立分歧 → **另案**，不混入本批。
 
@@ -13653,7 +13659,7 @@ BF-261（本条来源批，受控栈帧摘要已落地）、`config/settings/bas
 
 BF-255（:13075，需求裁决登记，方案 B 拍板来源）、BF-262（:13312，落地批，12 端点 filter 化）、BF-263（:13426，mark_read 类型漂移立案，撞号订正对照）、`usePaginationSearch.ts:60-65/167-174`（searchParamName 机制）、`useSmartListConfig.ts:45-46/67/122`（工厂单源）、`OutAssetDetails.vue:196-201`（显式 keyword）、`test_export_filter_scope.py:370-394`（误键反例）、`test_p2_04_export_endpoints.py:75-95/226-290`（HTTP 等值用例）、DR-1（键名单源）、CT-4（先红后绿）、G-11（文档纪律护栏）。
 
-*登记人：AtomCode ｜ 状态：【进行中】，2026-12-28（门禁待跑，收尾提交后按 BF-251 先例翻牌【已关闭】）*
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-30（门禁矩阵全绿 + 契约护栏脚本 + 自测四例 + OutAsset/Asset 行集等值用例 35 passed + CT-4 红绿实证留档；vue `0b9eb78`/`dc35585` + backend `f132783`/`744ec4e` + 父仓待提交；按 BF-251 先例翻牌【已关闭】）*
 
 ---
 
