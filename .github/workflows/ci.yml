@@ -71,7 +71,7 @@ jobs:
       # 「护栏自测」step 的 pytest ../scripts/tests -q 自动收集（含红/绿夹具）。
       - name: FR-9 编辑定位键契约护栏
         run: python ../scripts/check_edit_form_contract.py
-      # BF-268 导出筛选键契约护栏：守护 12 端点「前端 searchParamName × 后端消费键」字面量契约（8/1/1/2）。
+      # BF-268 导出筛选键契约护栏：守护 12 端点「前端 searchParamName × 后端消费键」字面量契约（10/1/1/0，BF-274 后）。
       # 契约表内嵌于脚本（12 端点 ViewSet 文件路径与校验模式）；自测由上方
       # 「护栏自测」step 的 pytest ../scripts/tests -q 自动收集（含红/绿夹具）。
       - name: BF-268 导出筛选键契约护栏

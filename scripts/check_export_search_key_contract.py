@@ -1,12 +1,11 @@
 """BF-268 导出筛选键契约护栏 (Export Search Key Contract Guard)
 
 守护 12 端点「前端 searchParamName × 后端消费键」字面量契约，
-契约表内嵌于本脚本（12 端点 8/1/1/2 口径）。
+契约表内嵌于本脚本（12 端点 10/1/1/0 口径，BF-274 后 Contract/Unregistered 入 search 组）。
 
   X-1  前端动态发现：vue 全部 searchParamName 显式使用点须已登记（未登记即红）
-  X-2  后端契约校验：8 端点验 SearchFilter search_fields（含 property + extra 合并）；
+  X-2  后端契约校验：10 端点验 SearchFilter search_fields（含 property + extra 合并）；
        Asset/OutAsset 验手读 keyword（双形态 request.GET.get / query_params.get）；
-       Contract/Unregistered 锁「主路径两侧均无关键词搜索」
   X-3  后端动态发现：12 端点 ViewSet 文件须真实存在；@action 排除面不触红
 
 fail-closed：源码解码失败一律判红，不静默跳过（B-31 缺陷族口径）。
@@ -28,9 +27,9 @@ DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 FE_REL = Path("vue-assetmanagement")
 BE_REL = Path("asset_management_backend")
 
-# ======================== 契约表（12 端点 8/1/1/2） ========================
+# ======================== 契约表（12 端点 10/1/1/0，BF-274） ========================
 
-# 8 个 search 端点：后端 DRF SearchFilter 消费 ?search=
+# 10 个 search 端点：后端 DRF SearchFilter 消费 ?search=（BF-274 增 Contract/Unregistered）
 SEARCH_ENDPOINTS: list[dict[str, Any]] = [
     {
         "name": "Damaged",
@@ -85,6 +84,19 @@ SEARCH_ENDPOINTS: list[dict[str, Any]] = [
         "mode": "search_fields",
         "has_lifecycle_base": True,
     },
+    # [BF-274] 原 NO_SEARCH_ENDPOINTS 两端点（P1 残余销项）：补 search_fields 后入本组
+    {
+        "name": "Contract",
+        "viewFile": "apps/assetmanagement/views/contract_view.py",
+        "viewClass": "ContractViewSet",
+        "mode": "search_fields",
+    },
+    {
+        "name": "Unregistered",
+        "viewFile": "apps/unregisteredasset/views.py",
+        "viewClass": "UnregisteredAssetViewSet",
+        "mode": "search_fields",
+    },
 ]
 
 # 2 个手读 keyword 端点
@@ -103,23 +115,11 @@ KEYWORD_ENDPOINTS: list[dict[str, Any]] = [
     },
 ]
 
-# 2 个双侧无关键词端点（P1 搜索能力缺失，非导出错位）
-NO_SEARCH_ENDPOINTS: list[dict[str, Any]] = [
-    {
-        "name": "Contract",
-        "viewFile": "apps/assetmanagement/views/contract_view.py",
-        "viewClass": "ContractViewSet",
-        "mode": "no_search",
-    },
-    {
-        "name": "Unregistered",
-        "viewFile": "apps/unregisteredasset/views.py",
-        "viewClass": "UnregisteredAssetViewSet",
-        "mode": "no_search",
-    },
-]
+# [BF-274] NO_SEARCH_ENDPOINTS 表已退役：Contract/Unregistered 补 search_fields 后
+# 归入 SEARCH_ENDPOINTS（10/1/1/0）。check_no_search_endpoint 与 no_search mode 分发
+# 一并删除——保留空表/死分支只会制造「契约仍允许无搜索端点」的误导。
 
-ALL_ENDPOINTS = SEARCH_ENDPOINTS + KEYWORD_ENDPOINTS + NO_SEARCH_ENDPOINTS
+ALL_ENDPOINTS = SEARCH_ENDPOINTS + KEYWORD_ENDPOINTS
 
 # 前端显式 searchParamName 登记（useSmartListConfig 调用点显式设 keyword 的文件）
 FE_EXPLICIT_SEARCH_PARAM_FILES: set[str] = {
@@ -324,51 +324,6 @@ def check_keyword_endpoint(
         blocking.append(f"[{name}] 未找到手读 keyword（request.GET.get 或 query_params.get）")
 
 
-def check_no_search_endpoint(
-    root: Path, entry: dict[str, Any], blocking: list[str]
-) -> None:
-    """X-2：no_search 端点锁「主路径两侧均无关键词搜索」。"""
-    name = entry["name"]
-    view_path = root / BE_REL / entry["viewFile"]
-    if not view_path.exists():
-        blocking.append(f"[{name}] ViewSet 文件不存在: {entry['viewFile']}")
-        return
-    try:
-        source = read_text(view_path)
-    except (UnicodeDecodeError, OSError) as exc:
-        blocking.append(f"[{name}] 文件解码失败 {entry['viewFile']}: {exc}")
-        return
-
-    class_body = extract_class_body(source, entry["viewClass"])
-    if class_body is None:
-        blocking.append(f"[{name}] 未找到 class {entry['viewClass']}")
-        return
-
-    # 排除 @action 方法体
-    action_bodies = extract_action_method_bodies(class_body)
-    exclude_methods = {
-        method for method, file in BE_ACTION_EXCLUDES.items() if file == entry["viewFile"]
-    }
-    for method in exclude_methods:
-        class_body = class_body.replace(action_bodies.get(method, ""), "")
-
-    # 验无 search_fields（类属性或 property）
-    has_search_fields = bool(
-        re.search(r"search_fields\s*=", class_body)
-        or re.search(r"@property\s*\n\s*def\s+search_fields", class_body)
-    )
-    if has_search_fields:
-        blocking.append(f"[{name}] 契约锁无 search_fields 但实际已声明（P1 修复后须同步契约表）")
-
-    # 验无手读 keyword（双形态）
-    has_keyword_read = bool(
-        re.search(r"request\.GET\.get\(\s*['\"]keyword['\"]", class_body)
-        or re.search(r"request\.query_params\.get\(\s*['\"]keyword['\"]", class_body)
-    )
-    if has_keyword_read:
-        blocking.append(f"[{name}] 契约锁无手读 keyword 但实际已声明（P1 修复后须同步契约表）")
-
-
 def check_backend_contract(root: Path, blocking: list[str]) -> None:
     """X-2/X-3：12 端点后端契约校验 + 文件存在性。"""
     for entry in ALL_ENDPOINTS:
@@ -382,8 +337,6 @@ def check_backend_contract(root: Path, blocking: list[str]) -> None:
             check_search_fields_endpoint(root, entry, blocking)
         elif mode == "keyword":
             check_keyword_endpoint(root, entry, blocking)
-        elif mode == "no_search":
-            check_no_search_endpoint(root, entry, blocking)
         else:
             blocking.append(f"[{entry['name']}] 未知 mode: {mode}")
 
@@ -420,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
 
     count = len(ALL_ENDPOINTS)
     print(
-        f"[PASS] BF-268 导出筛选键契约护栏通过（{count} 端点 8/1/1/2，X-1/X-2/X-3 全绿）"
+        f"[PASS] BF-268 导出筛选键契约护栏通过（{count} 端点 10/1/1/0，X-1/X-2/X-3 全绿）"
     )
     for item in warnings:
         print(f"  [WARN] {item}")
