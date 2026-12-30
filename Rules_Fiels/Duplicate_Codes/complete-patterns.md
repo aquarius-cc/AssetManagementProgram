@@ -1,5 +1,5 @@
 # 重复代码模式活账本（Living Ledger）
-> **版本**：v2.9.111 | **最后更新**：2026-12-28 | **性质**：动态账本，取代 v1.0 静态清单
+> **版本**：v2.9.112 | **最后更新**：2026-12-30 | **性质**：动态账本，取代 v1.0 静态清单
 >
 > 本账本为"重复代码/重复实现"问题的唯一事实来源。凡新增/关闭/降级条目，必须在此登记并附证据与验证命令。
 >
@@ -1350,6 +1350,7 @@
 - **修复内容**：删除 DepartmentEmployeeList 本地 `extractAllDepartmentCodes`，根部门路径改 `props.departmentTree.flatMap((node) => collectSubtreeCodes(node)`（编码顺序 = 前序深度优先，与原实现一致）；同批配套性能①：`Promise.all` 无上限改 `mapWithConcurrency(allCodes, DEFAULT_CONCURRENCY=5, ...)`（fail-fast 语义 = 现状，显式记录不改）+ `createRequestSequence` 序号守卫（写回/catch/finally 三处 isCurrent 判定）+ `onBeforeUnmount(invalidate)`。
 - **验证命令**：`npx vitest run src/components/componentsdetails/components/__tests__/DepartmentEmployeeList.load.spec.ts`（7 passed：并发峰值 ≤5 全调用/乱序取新/旧错零 toast/参数透传/卸载不写/筛选透传/fail-fast 记录）；`rg -n "extractAllDepartmentCodes" src` → 0 残留。
 - **登记日期**：2026-12-10 | 来源：第6批·Step 6（§1.8 新发现义务登记）| 关联：DR-1；C-21（同批序号守卫范式登记）
+- **【BF-265 补注（2026-12-30）】**：本条「修复内容」行引入的 `mapWithConcurrency` + `DEFAULT_CONCURRENCY`（utils/concurrency.ts，同批配套性能①）已随 BF-265 ③(a) 删除——唯一消费方 DepartmentEmployeeList 根部门并发聚合改后端 `include_descendants` 子树单查询（后端子树 path 物化路径分页），前端无并发映射场景；`runBatches`/`settleWithConcurrency` 保留（SubmitBatch 仍消费），concurrency.spec.ts 两符号对应用例同步删除。`collectSubtreeCodes` 本体**保留**（DepartmentFormDialog.vue 编辑禁用子树判定仍消费）；`createRequestSequence` 序号守卫保留（服务端分页在途切换竞态守卫仍依赖）。删除留痕挂本条而非 A-66（A-66 系 sumSubtreeEmployees 单源收敛无关条目，编号勿复用——订正①口径）。验证：`rg -n "mapWithConcurrency|DEFAULT_CONCURRENCY" src --glob "!**/__tests__/**"` → 0 生产残留；vitest concurrency.spec.ts + DepartmentEmployeeList.load.spec.ts 全绿。
 
 ### A-68. 【关闭 2026-12-10】资产列表四插槽×2 重复实现收敛 AssetListCell 单源（第6批·Step 5；G-④；DR-2）
 - **状态**：✅ 已关闭 | 关闭日期：2026-12-10

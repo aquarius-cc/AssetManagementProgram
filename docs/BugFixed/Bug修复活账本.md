@@ -13505,7 +13505,7 @@ BF-264（来源批，:13408 CI 回填位同 run 结清）、BF-269（同工作�
 
 ---
 
-## BF-265【待决策】6-7 部门员工分页跨端改造——响应结构变更 + 前端根部门聚合重构 + 移出 ENVELOPE_NO_BODY_OPERATIONS 补 schema｜来源：BF-260 残余段（§1.3 响应结构红线）
+## BF-265【已关闭·已修复】6-7 部门员工分页跨端改造——①A 增量分页 8 键 data 载荷 + 后端子树单查询聚合 + 前端真分页与排序守恒三条件门控 + 移出 ENVELOPE_NO_BODY_OPERATIONS（17→16）｜来源：BF-260 残余段（§1.3 响应结构红线）
 
 > **登记口径**：BF-260 本批已落地 `MAX_DEPARTMENT_EMPLOYEES = 500` 上限兜底 + 超限 400 `DEPARTMENT_EMPLOYEES_EXCEEDED`（`department_view.py:39-41,171-174`），立即切断 OOM 面；本条为分页跨端改造独立立项——响应结构变更触发 §1.3，不在任何在途批次内。编号登记前重扫：BF-265 空闲（全仓 grep 零命中）。
 
@@ -13513,20 +13513,54 @@ BF-264（来源批，:13408 CI 回填位同 run 结清）、BF-269（同工作�
 
 BF-260 6-7 残余：部门员工 action 当前全量返回（上限 500 兜底），无分页。跨端改造涉及三处：① 后端响应结构变更（§1.3 红线，需用户拍板）；② 前端 `DepartmentEmployeeList.vue:333-346` 根部门并发聚合去重重构（当前 `mapWithConcurrency` + `employee_jobcode` 去重，改分页后需适配）；③ 移出 `ENVELOPE_NO_BODY_OPERATIONS:74` 并补 schema（`@extend_schema` 参数声明 + 基线重导）。
 
-### 二、收敛预案（待拍板，不在任何在途批次内）
+**实施期证据补登（2026-12-30 收口批直证，原登记行号系立项时旧值不回写）**：① 后端 `department_view.py:145-185` employees action 全量返回 `{department, employees_count, employees}` 无 page/page_size，`:41 MAX_DEPARTMENT_EMPLOYEES=500` + `:170-175` 超限 400；② `api-schema-baseline.json` 该 operation 仅声明 department_code+status、200 无 body，`core/envelope_schema.py:75` 在 `ENVELOPE_NO_BODY_OPERATIONS`（现 17 条）名单内 postprocessor 整体跳过——基线与运行时双向失真（OS-5/OS-8）；③ 前端 `DepartmentEmployeeList.vue:322-351` 根部门 `collectSubtreeCodes` + `mapWithConcurrency` 逐子部门并发请求按 employee_jobcode 去重，`:291-294` paginatedData 仅 slice 假分页，`:180 :total="employeeList.length"` 是加载后总数；④ **排序守恒隐藏 Bug（P0 审查发现，分页化即触发数据损坏）**：`useDepartmentEmployeeActions.ts:105-113 saveSortOrder` 把 employeeList 每项重写 `sort_order = index` 全量提交，`:93` 排序模式绑定全量列表——employeeList 变当前页后点保存即把全部门其他员工 sort_order 覆盖为页内下标。
 
-- 拍板 §1.3 响应结构变更口径（分页参数 + 响应载荷形态）；
-- 后端 `department_view.py` employees action 接入分页（复用既有 `PaginatedViewSet` 或手写 `page`/`page_size` 参数解析）；
-- 前端 `DepartmentEmployeeList.vue` 根部门聚合逻辑适配分页（子部门并发查询 → 分页参数透传 + 结果合并策略拍板）；
-- `core/envelope_schema.py` `ENVELOPE_NO_BODY_OPERATIONS` 名单移除该 operationId（74→73 或按字母序定位）；
-- `@extend_schema(parameters=...)` 补声明 + `api-schema-baseline.json` 重导 + `generate_api_field_reference.py --check` 同步；
-- 随批跑 `pytest --cov` / `ruff` / `mypy --strict` / `spectacular` 零漂移核验（后端）+ `type-check` / `lint:ci`（前端）。
+### 二、拍板记录（2026-12-30 两轮结构化拍板 + 5 项执行裁决 + 2 处文档订正）
 
-### 三、关联
+**四组方案拍板**：①A 增量分页（保留 department/employees_count/employees 追加 page/page_size/total_pages/next/previous，employees 改当前页、employees_count 为筛选后总数）+ ②(i) 无分页参数强制第 1 页（与 core/pagination.py 全仓口径一致，切断 OOM，需前后端同批发布）+ ③(a) 后端 Department.path 物化路径子树单查询（include_descendants=true，消除 N 请求与跨页去重失真，保留 is_department_visible 行级隔离）+ ④删除 MAX_DEPARTMENT_EMPLOYEES 与 400 码（page_size ≤ 100 切片兜底）。
 
-BF-260（本条来源批，上限兜底已落地）、§1.3（响应结构红线）、`ENVELOPE_NO_BODY_OPERATIONS`（D-17 名单机制）、`DepartmentEmployeeList.vue:333-346`（前端聚合现状）、DR-1（单源派生）、OS-6（schema diff 边界）。
+**5 项执行裁决**：① schema 走 D′ 显式单源（不改 pagination_class、不新增组件，@extend_schema 200 引分页类方法产出；分页类落 apps/usermanagement/pagination.py；不建 schemas.py）；② mapWithConcurrency + DEFAULT_CONCURRENCY 一并删除（含 concurrency.spec.ts 对应用例与模块头注记）；③ 移除 departmentTree prop 及 DepartmentManagement.vue:98 绑定（collectSubtreeCodes 保留，DepartmentFormDialog.vue:233 仍用）；④ 后端 9 个无关改动保留不动，提交按路径 git add 仅纳入 BF-265 文件；⑤ 版本 v3.10.0（minor 进位，头部 v3.9.9 → v3.10.0）。
 
-*登记人：AtomCode ｜ 状态：【待决策】，2026-12-27（收敛待拍板）*
+**2 处文档订正**：① data 键集钉死 **8 键非 9**——department/employees_count/employees/page/page_size/total_pages/next/previous（基类 7 键改名 count→employees_count、results→employees 是改名非追加），DEPARTMENT_EMPLOYEE_DATA_KEYS 与契约锁断言均按 8，防「测试断言 9 而运行时 8」直接先红；② 符号删除留痕勿复用 A-66 编号（complete-patterns.md:1340 A-66 系已关闭的 sumSubtreeEmployees 单源收敛无关条目）——改挂 A-67 修复内容行（:1350，两符号引入登记点）补注。
+
+**4 项实现期注意点**：① 分页类 paginate_queryset 覆写中缓存视图已 get_object()+is_department_visible 校验过的 department 实例，响应阶段禁二次 get_object（重复查询+重复权限检查），仅 data 内扩键保留基类信封 schema；② 排序模式 page_size=100 为临时加载态，保存/取消退出须恢复用户原 pageSize 并重载（受 loadSeq 守卫），模板 :93 :data 收敛为 employeeList；③ @action(detail=True) 不走 ListModelMixin.list，视图须显式 `self.paginate_queryset(employees, request, view=self)`（基签名 view 默认 None），分页类才能读到 view.department_context（ViewSet 实例每请求独立无共享风险）；④ 断言分层——deps 注入面无 pageSize，composable spec 只断言「退出调用 loadEmployeeList 重拉、不依赖 originalList」，pageSize 恢复断言归组件级 DepartmentEmployeeList.load.spec.ts；cancelSortMode 改异步须先关 isSortMode 再 await 重载防 UI 卡排序态。
+
+### 三、落地（后端 + 前端 + 文档三面）
+
+**后端（asset_management_backend）**：
+- 新建 `apps/usermanagement/pagination.py`：`DEPARTMENT_EMPLOYEE_DATA_KEYS` 8 键 tuple 单源（DR-1）+ `DepartmentEmployeePagination(CustomPageNumberPagination)`——`paginate_queryset` 从 view.department_context 取实例缺失即抛 RuntimeError fail-closed；`get_paginated_response` 以 super 响应为底改名+追加 department（DepartmentSerializer 序列化已校验实例）；`get_paginated_response_schema` super 后处理，$ref 经 `AutoSchema().get_serializer_name` 公开命名单源派生（**实施期改道直证**：`OpenApiSerializerField` 在 drf-spectacular 0.29 公开命名空间不存在，openapi/utils 双通道 ImportError）；`department_employees_array_schema`/`department_employees_response_schema` 两公开函数供视图与契约锁共用。
+- `views/department_view.py`：删 `MAX_DEPARTMENT_EMPLOYEES`（:41）与 400 `DEPARTMENT_EMPLOYEES_EXCEEDED`（:168-175）；类属性 `department_context: Department | None = None`；action 内 is_department_visible 校验后赋值 → include_descendants 解析（缺省 false，true/false 大小写不敏感，其余 400 沿 status 校验路径）→ selector 单源传 `user=request.user` → 显式 `paginate_queryset(..., view=self)` → `get_paginated_response`；@extend_schema 200 引 `department_employees_response_schema()`（D′，import 期求值无副作用），parameters 补 include_descendants(BOOLEAN)/page/page_size(INTEGER，描述由 DEFAULT_PAGE_SIZE/MAX_PAGE_SIZE f-string 派生)。
+- `selectors.py:181 get_employees_by_department_instance`：新增 `*, user: Any`（kw-only 必填无默认值，B-47/G-12 纪律）+ `include_descendants: bool = False`；基集 `get_employee_scoped_queryset_for_user(user, ...)` 无条件施加（「可见子树」fail-closed）；子树 `Q(employee_department=department) | Q(employee_department__path__startswith=f"{dept.path}/")`，**空 path 仅自身**（防 startswith("/") 全域命中）；确定性排序 `order_by("sort_order", "employee_jobcode")`（sort_order 非空 IntegerField(default=0)，models.py:225 直证，无 null 排尾问题）；预加载保留 N+1 锚恒 2 查询。
+- 名单 17→16 三点同步：`core/envelope_schema.py:75` 移出 + 注释同步、`core/tests/test_openapi_envelope_contract.py:194` 断言 17→16、BBR OS-8 行（v1.45）。
+- 基线重导：CI 同款七环境变量 `spectacular --validate` **双跑字节一致**，结构化 diff 直证唯一变更恰 `/api/v1/users/departments/{department_code}/employees/` GET（200 补 application/json body + 参数集 {department_code, status, include_descendants, page, page_size}，components 零漂移、零 operation 增删仍 266）。
+
+**前端（vue-assetmanagement）**：
+- `types/department.ts`：`DepartmentEmployeeListResponse` 8 键 + 编译期契约锁（`_DepartmentEmployeeListResponseContractCheck` + `_AssertDepartmentEmployeeListResponse`，BF-263 范式，键集漂移即 TS2344 与消费无关）；`DepartmentEmployeeListQueryParams` 加 include_descendants/page/page_size。
+- `stores/departmentStore.ts:188-202`：返回完整信封（不再吞分页键）；**删客户端二次 sort**（排序单源归后端，否则页内排序与全局分页顺序不一致）；残留未用 EmployeeExtended 导入清除。
+- `api/department.ts`：JSDoc 同步 8 键口径（实现已透传 params 零改）。
+- `DepartmentEmployeeList.vue`：删 departmentTree prop 与 slice 假分页（paginatedData 计算属性）；`pageSize = ref(10)` → `DEFAULT_PAGE_SIZE`（utils/pagination.ts:18 单源，与后端缺省口径一致）；服务端分页（employeesCount/totalPages 状态，@current-change/@size-change 触发请求，保留 createRequestSequence loadSeq 守卫）；**翻页/改页/筛选变更显式清空 selectedRows + clearSelection**（resetFilters 只覆盖部门切换，跨页批删误删防线）；删除/批删后按 total_pages 夹取 currentPage 防末页空页；`:30 {{ employeeList.length }}` 与 `:180 :total` 改用 employees_count；根部门单次 include_descendants=true，watch 去 departmentTree 依赖（消树加载时序竞态）；模板 `:93 :data` 收敛为 employeeList。
+- `useDepartmentEmployeeActions.ts`（F3 排序守恒）：deps 扩展 `sortModeAvailable`/`preloadForSort`/`restorePageAfterSort` 三注入；**三条件门控**（非根部门 + `filterStatus === ''` 无状态筛选 + employeesCount ≤ 100）——条件②挡「筛选子集被 saveSortOrder 重写 0..n-1、离职/退休员工保留旧 sort_order」的第二条数据损坏路径；toggleSortMode/cancelSortMode 改异步，**先关 isSortMode 再 await 重载**（防 UI 卡排序态）；originalList 本地快照删除改服务端重拉（不信任本地还原）；进入排序 page_size=100 不带 status 预载全量、退出恢复原 pageSize 重载（组件侧编排，page_size=100 为临时加载态）。
+- 死代码裁决②：`utils/concurrency.ts` 删 `mapWithConcurrency` + `DEFAULT_CONCURRENCY`（唯一消费方随 ③(a) 消除），保留 `runBatches`/`settleWithConcurrency`（SubmitBatch 仍消费），模块头注记 @callers 与 BF-265 留痕同步；`DepartmentManagement.vue:98` 删 :department-tree 绑定（:74 DepartmentInfoCard 与 :109 DepartmentFormDialog 两处保留不动）。
+
+**文档**：BBR v1.44→v1.45 三点同步（:4 标题 / :7 版本行 / :402 日志顶 + OS-8 行 17→16）；`complete-patterns.md` A-67 补符号删除留痕（版本戳 v2.9.111→v2.9.112）；根 AGENTS.md 头部 v3.9.9→**v3.10.0** + §10 完整条目。
+
+### 四、验证记录（CT-4 先红后绿，本地实跑，权威以 CI 为准 CT-7）
+
+**后端**：新建 `test_department_employees_pagination.py` 30 用例全绿——8 键信封精确等值（含键集数量钉死 8）/分页元数据值（25 员工 page_size=10 → 3 页、page=2、next/previous）/department 完整对象/无参强制第 1 页/page_size 超限静默夹取/**501 员工不再 400 正常返回第 1 页**（④退役锚）/跨页拼接不重不漏/子树默认 false 兼容/true 含本部门+子+孙/布尔大小写不敏感/非法值 400/空 path 仅自身/子树+status 组合/**可见子树 fail-closed 双向**（regular_user 仅本部门收窄 + dept_manager 本部门+下级）/N+1 恒 2 查询/user kw-only 必填反射直证/codes=[] 空集兜底/契约锁四方等值（schema 键集 == 常量 == 运行时 == 基线）/基线 operation body+参数集+**幽灵参数反向护栏（search/ordering 缺席）**/名单防回潮/分页类 fail-closed RuntimeError。`test_department_employees_limit.py` 改写：删上限 400 用例（移 pagination spec）、保留 employees_count 基线、N+1 直调点补 kw-only user。受影响回归 50 passed（`test_employee_rbac_scope.py` 旧响应形态断言 data.employees/employees_count 仍成立 / `test_openapi_envelope_contract.py` 16 条计数 / `test_notification_openapi_contract.py`）。门禁：ruff check/format 全绿（导入排序 I001 自动修复）、mypy --strict 3 文件 0 errors（`cast` 收敛 no-any-return ×2 + `_SpectacularDirection` Literal 别名承载 direction 值域——**零新增 type: ignore**，裁决小项口径）、9 护栏脚本全过（**selectors.py 501→500 内收口**：BR-6 首跑红，docstring 精简 + 语句合并回线，ruff format 复排后三连复检绿）、`generate_api_field_reference.py --check` 与 `check_api_doc_consistency.py` V-1~V-4 全绿。
+
+**前端**：type-check（vue-tsc）零错误；eslint 改动 12 文件全绿（修 2 处未用变量 + 2 处多余 disable 指令）；prettier format:check 全绿；7 spec **106 passed**——`DepartmentEmployeeList.load.spec.ts` 整体重写（原「根部门并发加载」describe 含 :141 fail-fast 用例删除，改信封 mock 24 用例：isRoot 单次 include_descendants / 非根不携带 / 树依赖已删 immediate 即加载 / page+page_size 透传 / 翻页改页 / total_pages 夹取双例 / **门控 100/101 双边界** / 根部门拒绝 / 筛选下拒绝 / 拒绝路径不预载 / 预载 page_size=100 无 status / **退出恢复原 pageSize=50** / 序号守卫三例 / P5-1 两例）、`useDepartmentEmployeeActions.spec.ts` 19 passed（三新 deps 桩 + 门控拒绝 warning + 预载编排 + cancelSortMode 先关态 + saveSortOrder 成功走 restorePageAfterSort 失败不触发）、`departmentStoreExtended.spec.ts` 15 passed（信封透传 + **删二次 sort 响应序透传三例改写** + null/undefined 兜底归消费方 + 全参数透传）、`api/department.spec.ts`（补分页/子树参数透传断言）、`departmentStore.spec.ts`/`DepartmentEmployeeList.spec.ts`（grep 零命中 getDepartmentEmployees/employee 断言，无需改）、`concurrency.spec.ts`（两符号用例删除，runBatches/settleWithConcurrency 保留）。
+
+**待回填（CI 权威）**：`gh run` 权威结论（CI Pipeline push event，非 CD workflow_run 派生；headSha 全 SHA 精确匹配本地 HEAD）→ 本条 §五。
+
+### 五、CI 终验证回填（加法口径，不回写上方原文）
+
+*占位待回填：CI Pipeline run ID / headSha / 结论；后端全量 pytest 与前端 test:coverage 结果。*
+
+### 六、关联
+
+BF-260（本条来源批，上限兜底已落地并于本批退役）、§1.3（响应结构红线，已拍板放行）、`ENVELOPE_NO_BODY_OPERATIONS`（D-17 名单机制，17→16）、`DepartmentEmployeeList.vue`（前端聚合现状与真分页改造）、DR-1（8 键常量与 $ref 派生单源）、OS-5/OS-6/OS-7/OS-8（双向失真/schema diff 边界/契约护栏/信封后处理）、B-47/B15/G-12（kw-only user 签名纪律）、A-67（并发两符号引入登记点与删除留痕）、A-66（sumSubtreeEmployees 无关条目，编号勿复用——订正①）、BF-263（编译期契约锁范式）、BF-271（名单双向等值锁先例）。
+
+*登记人：AtomCode ｜ 状态：【已关闭·已修复】，2026-12-30（四组拍板 + 5 项裁决 + 2 处订正落地，CI 终验证待回填）*
 
 ---
 
