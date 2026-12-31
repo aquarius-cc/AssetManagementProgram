@@ -13450,7 +13450,7 @@ BF-253（2026-12-24，v1.39）只收口了 `GET /api/v1/notifications/` 列表�
 
 ### 五、残留边界（登记不扩批）
 
-- 其余 **17 条** `ENVELOPE_NO_BODY_OPERATIONS` 端点不动（auth 五案待 P1 显式收编；department 七条 / role 两条 / public-scan / repair batch_delete / my_permissions 待 P2 运行时批次逐个直证后显式 schema 化）。
+- 其余 **17 条** `ENVELOPE_NO_BODY_OPERATIONS` 端点不动（auth 五案待 P1 显式收编；department 七条 / role 两条 / public-scan / repair batch_delete / my_permissions 待 P2 运行时批次逐个直证后显式 schema 化）。→ **首批 14 条已由 BF-275 收口（2026-12-31，名单 16→2，auth 5 + department 6 + role 2 + repair 1 声明面 schema 化 + 双向等值锁/悬空 $ref 扫描上提，见下方 BF-275 条目）；余 2 条（public-scan + token-verify）留 BF-27x 二批（B1 方案）；历史记录不回写**。
 - 前端 `MarkReadResponse = null` 与 `src/api/notification.ts`「端点 data 为 null」注释漂移 → **BF-263【待决策】** 另案收敛（本批零前端改动）。
 - BF-253 残留边界段原文载荷口径错误（顺序错配 + null 表述）已在本条 §一订正，原文与 complete-patterns D-17 原段均为历史记录不回写。
 
@@ -13999,3 +13999,58 @@ BF-270 :13680 原文「pip-audit 命中 `Django==6.0.8` 16 个新披露 CVE（fi
 BF-268 §三-1/2/3 与 BF-262 §四-1 销项指针随本条同批落账（加法追加，历史原文不回写）；规格 09 :160 注记已挂收口指针。关联：BF-268（P1 残余段来源）、BF-262（§四-1 残余来源 + FilteredExportMixin 不变量 1）、BF-249（基线三源义务）、DR-1（键名单源）/ DR-3（分层）、CT-4（先红后绿）、BR-6（长度护栏）、OS-5（文档==运行时）、G-11（文档纪律）、B12（行级隔离）。**明确不做**：异步化改造（如需另案）、`asset_view.py` DjangoFilterBackend 3 键平铺列表缺口（BF-262 §四-2 登记口径不变）、前端无关在途工作（backend 5 修改 + 2 未跟踪、父仓未跟踪文档一律不入暂存区，父仓永不暂存 gitlink）。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-30（A/B 两验证段落地 + C 规格收口 + 四处销项指针；backend `9e49229`/`ede8c6a` + 父仓 `2fb9118` + 本批父仓提交；push 待用户执行，CI 权威回查随盯）*
+
+---
+
+## BF-275【已关闭】BF-264 §五首批 14 条 ENVELOPE_NO_BODY 端点声明面收口——auth 5 + department 6 + role 2 + repair 1 逐个 @extend_schema 补 data 载荷 + 名单 16→2 + 双向等值锁/悬空 $ref 扫描上提｜来源：BF-264 §五（:13453）残留段 + BF-265 移出后实余 16 条直证（经用户 2026-12-31 结构化拍板：B1 方案 + 两批拆分）
+
+> **登记口径**：声明面收口批（零运行时行为变更、零迁移、零跨端契约变更、前端零改动）；§1.3 无触发，§5.4 不触发沙盒期（OS-8 名单数字为既有口径同步非红线收紧，沿 BF-264/265 先例）。**编号登记前重扫**：活账本最新 BF-274（:13945【已关闭】），BF-275 空闲（全仓 grep 零命中）——本批取 **BF-275**，二批预留 BF-27x。G-11 纪律：本条目主题词与受限措辞不同行共存。
+
+### 一、问题与定性（P3·声明面，OS-5 文档落后于运行时）
+
+BF-264 §五（:13453）登记 17 条 `ENVELOPE_NO_BODY_OPERATIONS` 端点，经 BF-265 移出 `department_employees_list` 后实余 **16 条**（`core/envelope_schema.py:64` frozenset 直证）：auth 5 + department 6 + role 2 + public-scan 1 + repair batch_delete 1 + my_permissions 1。逐条直证后 **15 条为纯声明失真**（运行时 `success_response` 已返信封，基线却写 "No response body"），**1 条为运行时真非信封**（`v1_auth_token_verify_create` 走 SimpleJWT `TokenVerifyView` 返回裸 `{}`，`urls.py:39` 直证无自定义包装）。本批收口首批 14 条声明面，余 2 条留二批。
+
+### 二、裁定（§5.2，用户 2026-12-31 结构化拍板）
+
+| 项 | 决定 |
+|---|---|
+| token-verify 方案 | **B1**（推荐，零 §1.3）：保留 SimpleJWT 运行时，二批建 `NON_ENVELOPE_JSON_EMPTY_OPERATIONS` 跳过名单 + 基线精确声明 200 裸 `{}`（doc==runtime 双向成立） |
+| 收口批次 | **两批拆分**：首批 14 条声明面（16→2），二批 public-scan + token-verify（2→0） |
+| 编号/版本 | BF-275（BF-274 已占用）/ 二批预留 BF-27x / AGENTS v3.10.1→v3.10.2（patch 位）/ BBR v1.45→v1.46 / complete-patterns v2.9.112→v2.9.113 |
+| 开工门禁 | 父仓工作树仅 1 条未跟踪文档（BF-268 先例排除）+ 两子模块干净 + CI 同款七环境变量 schema 与 HEAD 基线**字节一致**（1251011 == 1251011 `IDENTICAL` 直证） |
+
+### 三、收口内容
+
+1. **`apps/authusermanagement/schemas.py`（新建）**：`AuthTokenData` inline_serializer（{user: AuthUserSerializer, access, refresh}，login/register 共用）+ `TokenRefreshData`（组件名 `TokenRefreshResponse` 避 `TokenRefreshRequestSchema` 的 `TokenRefresh` 碰撞——实施期实测碰撞直证）。
+2. **`apps/authusermanagement/views.py`**：auth_login/auth_register 200/201 补 `response=AuthTokenData`（原 description/examples/operation_id 逐字保留）、auth_logout 200 补 `response=OpenApiTypes.OBJECT`（空载荷，BF-264 mark_read 口径）、RBACTokenRefreshView **新增整块** `responses={200: OpenApiResponse(response=TokenRefreshData)}`（原无 responses 键；services.py:219-235 两分支均含 refresh 直证）。
+3. **`apps/authusermanagement/my_permissions_view.py`**：`MY_PERMISSIONS_DATA_SCHEMA` 精确 schema dict——data_scope **内联 oneOf 双对象字面量**（零 $ref 零悬空风险，权威源 `core/department_scope.py:139-156` 两态）；**实施期实测改道**：inline_serializer 的 fields 只接受 DRF Field 实例，原始 dict 被静默丢弃（首版 data_scope 生成空 dict 直证），改 `OpenApiTypes.OBJECT` + 精确 schema dict。
+4. **`apps/usermanagement/department_schemas.py`（新建）**：键集常量单源 `DEPARTMENT_TREE_NODE_KEYS`（11 键，对齐 selectors.py:_build_tree_node:532-544）/ `DEPARTMENT_CHILD_NODE_KEYS`（10 键）/ `DEPARTMENT_PATH_NODE_KEYS`（7 键）+ `DepartmentTreeNodeSerializer` 真递归 Serializer 子类（声明后回填 `_declared_fields["children"]` 自引用）+ `DEPARTMENT_TREE_NODE_SCHEMA`/`DepartmentTreeNodeArraySchema` 精确 array dict + 4 个 Data inline_serializer（DepartmentChildrenData/DepartmentDescendantsData/DepartmentPathData/DepartmentBatchSortData）。
+5. **`apps/usermanagement/views/department_view.py`**：tree 补 `response=DepartmentTreeNodeArraySchema`（**实施期实测改道**：list 序列化器触发 spectacular `_is_list_view()` 启发式自动分页包裹 `PaginatedDepartmentTreeNodeList`，改精确 array dict 避触发）+ children/descendants/path/batch_sort（`def sort` 端点，:415-426 直证）各补 Data 组件 + move 直引 `DepartmentSerializer`（禁复制字段）。
+6. **`config/settings/base.py`**：`APPEND_COMPONENTS` 显式注册 `DepartmentTreeNode` 组件（11 键 + 递归 children `$ref`；视图侧用精确 dict 避分页触发后组件需显式注册供解析——`registry.build(APPEND_COMPONENTS)` 机制直证）。
+7. **`apps/usermanagement/views/role_view.py`**：栈叠装饰器重构——基块只留 operation_id/summary/description/tags/request，GET/POST 两条 `methods=` 装饰器**各自完整**挂 description + OpenApiExample + `response=` + 共享 `_ROLE_PERM_400_404` 常量单源双侧展开（drf_spectacular `get_response_serializers` 命中 `is_in_scope` 整体返回不回落基类——utils.py:479-482 实证，只留基块必丢 400/404 触发 oasdiff breaking）；GET 例逐字保留、POST 例 data null→`{}` 订正；`_ROLE_PERM_GET_DATA`（组件名 RolePermissions）{role_code, permissions}。
+8. **`apps/assetmanagement/schemas/repair_schemas.py`（新建）+ `views/repair_asset_view.py`**：`RepairBatchDeleteData`（5 键 total/success_count/fail_count/success_ids/fail_items）+ 既有 `@extend_schema_view(batch_delete=...)` 补 `response=`（operation_id 不动）。
+9. **`core/envelope_schema.py`**：`ENVELOPE_NO_BODY_OPERATIONS` 移出首批 14 ID（16→2，余 `v1_assets_public_scan_retrieve`/`v1_auth_token_verify_create`）+ 头部注释含历史轨迹 21→17→16→2。
+10. **护栏**：`core/tests/test_openapi_envelope_contract.py` 名单计数 16→2 + **双向等值锁** `test_no_body_2xx_operations_match_registered_list`（schema 实测 2xx 无 content 集合 == 名单，集合相等非仅长度，首批即上）+ **悬空 $ref 扫描** `test_baseline_no_dangling_refs` 上提（复用 BF-265 同源正则，oasdiff 加载基线即败 exit 102 前移）；4 分域契约文件 21 例（auth 6 / department 9 / role 4 / repair 2）：正向 data 键集==常量单源、空载荷严格 type=object 无 nullable、**AST 双侧锚**（selectors.py `_build_tree_node` + department_view.py children/path 列表推导式形态——实施期实测 `ast.ListComp` 非 `ast.List`，`_extract_listcomp_dict_keys` 双形态覆盖）、operationId 稳定。
+11. **`apps/usermanagement/tests/test_department_employees_pagination.py:532`**：名单计数断言 16→2 同步（实施期回归直证捕获）。
+12. **文档翻牌**：BBR v1.46（三点同步 + OS-8 行名单 16→2 + 双向等值锁登记 + 日志顶条目）/ complete-patterns v2.9.113（头部）/ 本活账本（BF-275 本条 + BF-264 §五指针）/ AGENTS v3.10.2（头部 + §10 条目）。
+
+### 四、验证记录（CT-4 先红后绿 + 五面直证，2026-12-31 本地实跑，权威以 CI 为准 CT-7）
+
+- **CT-4 先红**：护栏落地前新断言对旧树必红（名单计数/双向等值锁/分域契约 data 键集）——实施期以破坏性复验等效直证（见下）。
+- **实施后全绿**：core 契约 11 + 4 分域 21 = **32 passed**；相关测试面（envelope + employees 分页 + notification + my_permissions + 4 分域）test settings **96 passed**。
+- **两点破坏性复验**：① 临时撤 department_tree 的 `response=` → `test_department_tree_recursive_ref_resolvable` **必红**（1 failed），恢复即 2 passed；② 临时给 selectors.py `_build_tree_node` 加漂移键 `drift_probe_key` → `test_ast_tree_node_keys_match_constant` **必红**（差集输出精确命中），恢复即 1 passed。
+- **基线重导（OS-6）**：`spectacular --format openapi-json --file api-schema-baseline.json --validate` 重导 + CI 同款七环境变量双跑**字节一致**（1285110 == 1285110）；五面结构化 diff（HEAD 基线 vs 新基线）——**顶层键零漂移 / 路径集 190 零增删 / operation 266→266 零增删 / 补 body 恰 13×200 + 1×201**（auth_register 成功码 201 直证 views.py:245 `HTTP_201_CREATED`，基线 responses {201,400,403}）/ **组件只增 9 零删零改**（AuthToken/TokenRefreshResponse/DepartmentTreeNode/DepartmentChildren/DepartmentDescendants/DepartmentPath/DepartmentBatchSort/RolePermissions/RepairBatchDelete）/ **400/401/403/404 错误键集零漂移**。oasdiff breaking 预期 0（本地无 oasdiff 二进制且 GitHub 不可达，五面结构化 diff 等效直证 + 声明以 CI `api-schema-check` job 复核，沿 BF-264 先例）。
+- **实施中三处口径修正（如实登记）**：① `TokenRefreshData` 初版组件名 `TokenRefresh` 与既有 `TokenRefreshRequestSchema` 碰撞（spectacular 重注册警告），改 `TokenRefreshResponse`；② my_permissions data_scope 初版 inline_serializer 内嵌原始 dict 被静默丢弃（fields 只接受 DRF Field），改精确 schema dict；③ department_tree 初版 list 序列化器触发分页包裹 + 精确 dict 后组件不自动注册，改 `APPEND_COMPONENTS` 显式注册。均为声明面形态与 spectacular 真实机制的口径差，非生产代码返工（运行时零改动）。
+- **全量守卫**：ruff check / format / `--select C90` 全绿；mypy --strict **266 files 零错误**；BR-6（256 文件扫描 PASS）/ BR-4 / 8 护栏脚本 / `check_api_doc_consistency --self-test` + 正跑 / `generate_api_field_reference --check` / scripts/tests **324 passed** 全绿。
+
+### 五、残留边界（登记不扩批）
+
+- 余 **2 条** `ENVELOPE_NO_BODY_OPERATIONS` 端点留 **BF-27x 二批**：① `v1_assets_public_scan_retrieve`——`PUBLIC_SCAN_FIELDS` 从 `test_public_scan_api.py:15` 上提生产 `apps/assetmanagement/schemas/public_scan_schema.py` 单源（DR-1）+ view 字典键改常量引用 + PublicScanData（6 字段 R4-04 白名单）；② `v1_auth_token_verify_create`——B1 方案 `NON_ENVELOPE_JSON_EMPTY_OPERATIONS` 跳过名单 + `RBACTokenVerifyView` 子类覆声明 + focused test 三断言直证裸 `{}`（status_code==200 / resp.data=={} / "code" not in resp.data）。名单 2→0。
+- **已知边界登记**：auth_login 运行时缺 `X-Requested-With` 返 403（views.py:299-301）而基线 responses 无 403 键——按「不动 responses 键集」纪律本批不补，防收口口径被后续审查判为过度声称。
+- BF-264 §五残留段原文（17 条口径）已在本条 §一订正，原文历史记录不回写。
+
+### 六、关联
+
+BF-264（§五残留段来源，:13453）、BF-265（移出 department_employees_list 先例 + 悬空 $ref 教训）、BF-271 R1（反向集合等值锁范式）、BF-253/BF-259（信封名单历史轨迹）；OS-5（双向红线）/ OS-6（校对义务）/ OS-7（契约护栏 + 反向护栏）/ OS-8（信封后处理与名单）；DR-1（键名单源）/ DR-5（行数红线）/ CT-4（先红后绿 + 破坏性复验）/ CT-7（CI 权威）；`core/envelope_schema.py` / `core/department_scope.py` / `apps/usermanagement/selectors.py` / `apps/authusermanagement/services.py`。**明确不做**：operation_id 显式钉住（FBV/action 自动生成稳定，钉住反增漂移面）、404 声明（运行时 error_response 分支不在 spectacular 推断面）、token-verify 运行时改动（B2 方案触发 §1.3 另案）、前端任何改动、父仓在途未跟踪文档（BF-268 先例排除）、gitlink（父仓永不暂存 gitlink，随子模块提交后跟进）。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-31（首批 14 条声明面收口 + 名单 16→2 + 护栏上提；后端子模块 + 父仓文档同批；push 待用户执行，CI 权威回查随盯；二批 BF-27x 预留）*
