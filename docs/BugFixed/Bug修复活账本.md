@@ -13864,7 +13864,15 @@ BF-270 :13680 原文「pip-audit 命中 `Django==6.0.8` 16 个新披露 CVE（fi
 
 **CI 绿实证（四链全绿，headSha 2b9ffc7 核对一致，2026-12-29）**：① **CI Pipeline run 52526436199** → **16/16 job success（conclusion=success）**，含 CI 汇总；后端测试+覆盖率 / 前端测试+覆盖率 / M-3 oasdiff / mypy / C90 / ruff 等 13 项先行绿，变异测试终态绿；② **Dependency Security Scan run 52526436300** → **conclusion=success**（依赖变更探测 / 密钥泄露扫描 / Node.js 依赖安全审计 / Python 依赖安全审计 / Security 汇总全 success，每周安全报告 skipped 属非 schedule 正常）——**BF-272 核心目标达成**：pip-audit 双 requirements 带双豁免 exit 0（Django 16 CVE + pillow CVE-2026-137940 豁免生效）、npm audit 0 high（axios ^1.23.0 + overrides unzipper ^0.12.5）；③ **Migration Safety Check run 52526436416** → success；④ **CD Pipeline run 52530263394**（workflow_run 派生）→ **conclusion=success**（部署门禁校验 / Docker Build & Push / Prune Old Images 全 success）——双名单 `RECHECK_NAMES`（Dependency Security Scan + Migration Safety Check）回查通过，**部署链恢复**（BF-270 §四④ 登记的 CD 拒绝部署面就此消解）。security-summary 结论：`安全门禁通过`。
 
-*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-29（方案落地 + 本地验证矩阵全绿 + CI 四链全绿实证；pillow 豁免经用户拍板登记；部署链恢复直证）*
+### 五、豁免授权补录（2026-12-31）
+
+**补登事实**：BF-270 §四「CD 安全扫描另案红」原问题已由本条（BF-272）依赖升级消解，但遗留两处残余缺口于 2026-12-31 收口——① **豁免台账漏登（治理缺陷，必修）**：根级 AGENTS.md §6④ 表（:280-283）仅列 twisted、braces 两条，本条新增的 pillow CVE-2026-137940 豁免只写在执行层 security-scan.yml:181-182 与变更日志，违反 AGENTS.md:276-278「不允许无登记豁免」，授权层与执行层不一致；② **dev 链新披露高危**：全量 npm audit 现 2 critical + 1 high（vite/cross-spawn/ws），`--omit=dev` 口径不覆盖故 CI 未红。收口：AGENTS.md §6④ 表插第 3 行（pillow CVE-2026-137940，失效日期 2027-01-26，Owner 后端负责人，每周 schedule 复审 >13.0.0 修复版即升级删例外），措辞 :277「现存两条」→三条、:285「两条例外」→三条，版本头 v3.10.0→v3.10.1 + §10 追加条目；前端 dev 链 vite `^8.2.4`→`~8.2.6` 定向锁文件修复（`npm install --package-lock-only` + `npm update cross-spawn ws --package-lock-only`，禁 npm audit fix 落盘）。
+
+**指针引用（DR-1，不重复登记）**：Django 6.0.11 三档修复线（5.2.18/6.0.9/6.1.2、5.2.19/6.0.10/6.1.3、5.2.20/6.0.11/6.1.4）、exceljs「降级 1.7.0」伪解与升 4 仍带 unzipper@^0.10.11 的完整记载见 `Rules_Fiels/Duplicate_Codes/complete-patterns.md:107`（A-16 BF-272 条目），A-16 本体零追加。
+
+**到期与复审提示**：twisted 行 #1 失效日期 2027-01-07 需续期或消除；pillow 行 #3 失效日期 2027-01-26 首复审点；`--omit=dev` 例外与台账行 #2（braces）退役另案走 §5.2 审批。防回潮：禁 Django 回退 6.0.10（7 条 CVE fixed=6.0.11）、禁 exceljs「降级 1.7.0」伪解与升 4。
+
+*登记人：AtomCode ｜ 状态：【已关闭】，2026-12-29（方案落地 + 本地验证矩阵全绿 + CI 四链全绿实证；pillow 豁免经用户拍板登记；部署链恢复直证）｜ 2026-12-31 豁免授权补录（§6④ 表第 3 行 + dev 链 vite 定向修复，见五、豁免授权补录小节）*
 
 ---
 
