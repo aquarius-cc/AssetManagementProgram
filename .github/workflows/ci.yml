@@ -146,8 +146,12 @@ jobs:
       SECRET_KEY: dummy-key-for-schema-generation
       ALLOWED_HOSTS: localhost
       DB_PASSWORD: ci-dummy-not-real
-      REDIS_URL: redis://localhost:6379/0
-      REDIS_CACHE_URL: redis://localhost:6379/1
+      # [BF-276/P7-5①] production settings 现以 _validate_redis_config 形态 fail-closed
+      # (scheme/host/port 一致/密码 unquote 相等/缓存 DB=1/拒环回/KEY_PREFIX 非空)。
+      # 本 job 用 production settings 生成 schema(spectacular 不连 Redis), 故 dummy 值
+      # 仅满足形态校验: host=redis(非环回)/两 URL 同密码/DB 0与1 隔离。
+      REDIS_URL: redis://:ci-dummy-redis-pass@redis:6379/0
+      REDIS_CACHE_URL: redis://:ci-dummy-redis-pass@redis:6379/1
       # [BF-262] production settings 现 fail-closed 要求 METRICS_TOKEN 非空（层间缺口收口，
       # 与 compose 的 ${METRICS_TOKEN:?} 同约束）；本 job 用 production settings 生成与基线
       # 同源的 schema，故须补 dummy 变量方可启动。token 值不影响 schema 内容（鉴权在请求期）。

@@ -12,7 +12,7 @@
 - **前提（缺任一即停止，另立 [HALT]）**：
   1. 回滚前置备份已完成（数据库 dump + 当前镜像 SHA 已记录）；
   2. 目标回滚镜像在 GHCR 仍可用（未被 prune 清理，见 §3 镜像保留策略）；
-  3. `PROD_IMAGE_SHA` repo variable 已写入当前生产版本（prune 排除位，`ci-cd.yml:34/:214/:236-237`）。
+  3. `PROD_IMAGE_SHA` repo variable 已写入当前生产版本（prune 排除位，`ci-cd.yml` docker/prune-images job）。**BF-276 格式强制：必须 40 位完整 SHA**（禁 7 位短 SHA——`prune_ghcr_versions.py` 短 SHA 前缀歧义时 fail-closed 拒删，精确匹配仅认 40 位；填短 SHA 时排除位静默失效，生产当前版可被 prune 删除致回滚无镜像）。取值：`docker inspect --format '{{.Config.Image}}' <web容器>` 尾段 → `gh variable set PROD_IMAGE_SHA --body <40位SHA>`。
 
 ---
 
@@ -67,19 +67,20 @@ curl -fsS http://localhost/health/
 
 **硬门禁**：`migration-check.yml` 步骤④（:178-205）——新增迁移含 `RunPython.noop` 反向且无 `ROLLBACK_NOOP_REASON:` 标记 → **CI 硬 fail**。该门禁为**增量约束**（只检查 PR 变更的迁移文件，存量不受影响，BF-005 安全性论证 #2）。
 
-### 3.2 镜像保留策略（prune-images，`ci-cd.yml:204-269`）
+### 3.2 镜像保留策略（prune-images，BF-276 外置为 `scripts/prune_ghcr_versions.py`）
 
 - **保留**：最近 **5** 个 sha 版本 + `latest` + **生产当前版本**（`PROD_IMAGE_SHA` 排除）。
-- **GHCR 版本级删除**：删 version 连删其全部 tag；排除按 tag 成员判定，`latest`/生产当前命中即整版豁免；sha 与 latest 同 digest 时折叠为同一版本、同样豁免（:220-221）。
-- **回滚安全性**：`latest` + `PROD_IMAGE_SHA` 双排除，任何时刻保留 ≥「当前 + 前一版」两个镜像（BF-005 安全性论证 #1）——**回滚目标镜像必在保留集内**，除非其已被 5 个更新版本挤出（故回滚窗口 ≈ 最近 5 次部署）。
-- **GHCR 包—仓联动**：包名 `asset-management-backend` ≠ 仓库名 `AssetManagementProgram`，不触发名称自动联动；`org.opencontainers.image.source` label（:177-178）使 push 时自动建联（GitHub 官方机制之一），否则 `GITHUB_TOKEN` 对包的写/删可能 403。
+- **GHCR 版本级删除**：删 version 连删其全部 tag；排除按 tag 成员判定，`latest`/生产当前命中即整版豁免；sha 与 latest 同 digest 时折叠为同一版本、同样豁免。
+- **BF-276 fail-closed 三锚**（「当前镜像必在保留集内」的成立前提）：① `PROD_IMAGE_SHA` 非空却零命中 → 有界重试 3×5s 后仍零命中即 **fail-closed 禁止删除**（附恢复步骤：核对 40 位完整 SHA 或显式清空变量）；② 短 SHA 前缀命中 ≥2 个不同 40-hex tag → **歧义 fail-closed 拒删**（须改用 40 位完整 SHA）；③ 双 404（/users 与 /orgs 均未命中）→ 统一 fail-closed（包不存在或无 packages 权限，HTTP 404 语义不可区分）。**三锚任一触发即禁删——回滚目标镜像必在保留集内由此保障**，而非仅靠「最近 5 次部署」窗口假设。
+- **回滚安全性**：`latest` + `PROD_IMAGE_SHA` 双排除，任何时刻保留 ≥「当前 + 前一版」两个镜像（BF-005 安全性论证 #1）——**回滚目标镜像必在保留集内**，除非其已被 5 个更新版本挤出（故回滚窗口 ≈ 最近 5 次部署）。BF-276 三锚为此前提的 fail-closed 保障（零命中/歧义/双 404 均禁删）。
+- **GHCR 包—仓联动**：包名 `asset-management-backend` ≠ 仓库名 `AssetManagementProgram`，不触发名称自动联动；`org.opencontainers.image.source` label 使 push 时自动建联（GitHub 官方机制之一），否则 `GITHUB_TOKEN` 对包的写/删可能 403。**BF-276 断言十**（`check_ci_orchestration.py`）锁 label 在场 + 完整 SHA tag + 外部 prune 脚本三锚（job 块内锚定，防注释假绿）。建联核实端点：`gh api /users/<owner>/packages/container/asset-management-backend --jq '.repository.full_name'`（包元数据端点，非 `/versions`）。
 
 ---
 
 ## 4. 失败恢复（回滚本身失败时）
 
 1. `/health/` 断言失败或迁移报错 → **不继续向前**，执行备份恢复：`pg_dump` 文件 `psql` 回灌（§2 步骤 0 的备份）。
-2. 镜像切回 `CURRENT_SHA`（§2 步骤 0 已记录）——该镜像必在 prune 保留集内（生产当前版本排除位）。
+2. 镜像切回 `CURRENT_SHA`（§2 步骤 0 已记录）——该镜像必在 prune 保留集内（生产当前版本排除位）。**BF-276 前提**：`PROD_IMAGE_SHA` 须为 40 位完整 SHA（短 SHA 排除位静默失效时该镜像可能已被删）；prune 三锚 fail-closed（零命中/歧义/双 404 均禁删）为此前提保障，见 §3.2。
 3. 仍失败 → [HALT]：停止自动恢复，人工介入（数据库一致性 / 迁移状态人工核对）。
 4. 留痕：失败原因、恢复步骤、最终状态。
 

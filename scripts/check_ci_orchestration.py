@@ -35,7 +35,17 @@ gate_recheck.CI_SUMMARY_CHECK_NAME——改名后 check-runs API 按名匹配静
 （fail-open 盲区回潮）。块内锚定解析 + 成对引号校验（防注释同字串假绿）。
 ci-cd.yml 门禁消费该符号的链路由断言四负责，本断言仅锁作业名一致。
 断言九（job 级 timeout 必声明，BF-063 0b）：每个 job 必须声明 job 级
-timeout-minutes（悬挂 runner 风险，fail-open）。
+timeout-minutes（悬挂 runner 风险，fail-open）。[BF-276 起扫描面扩至
+ci-cd.yml 三 job——security-gate/docker/prune-images 原无 timeout，GHCR API
+悬挂可占用 runner；随批 2 落地]
+断言十（[BF-276 预登记, 随批 2 落地] GHCR 部署链三锚，ci-cd.yml job 块内锚定
+docker/prune-images 块——沿用断言八 _job_blocks 解析口径，禁全文子串匹配防
+注释假绿 BF-169）：① docker job 含 org.opencontainers.image.source label
+（包—仓联动建联机制，包名 asset-management-backend ≠ 仓库名不触发自动联动）
+② 推送 tag 含完整 40 位 ${{ github.sha }}（prune 排除位按完整 SHA 精确匹配，
+短 SHA 填 vars.PROD_IMAGE_SHA 时排除位静默失效可致生产当前版被删、回滚无镜像）
+③ prune-images step 走外部脚本 scripts/prune_ghcr_versions.py 且 env 含
+vars.PROD_IMAGE_SHA（内联回潮即失可单测/dry-run 面）。
 
 解析口径（刻意零第三方依赖）：GitHub Actions 的 job 键固定为 jobs: 段内 2 空格缩进，
 故用行缩进定位，不引入 PyYAML（requirements 未声明，可用性不确定）。
@@ -109,6 +119,12 @@ COVERAGE_GATE_MARKERS = (
     ("npm ci", "CT-7 前端 lock 钉版"),
     ("GITHUB_STEP_SUMMARY", "覆盖率数字证据"),
 )
+# 断言十（BF-276/MA-28）：GHCR 部署链三锚，ci-cd.yml docker/prune-images job 块内锚定
+# （沿用断言八 _job_blocks 解析口径，禁全文子串匹配防注释假绿 BF-169）
+GHCR_SOURCE_LABEL = "org.opencontainers.image.source=https://github.com/${{ github.repository }}"
+GHCR_FULL_SHA_TAG = "ghcr.io/aquarius-cc/asset-management-backend:${{ github.sha }}"
+GHCR_PRUNE_SCRIPT_MARKER = "scripts/prune_ghcr_versions.py"
+GHCR_PROD_SHA_ENV_MARKER = "vars.PROD_IMAGE_SHA"
 
 
 def _jobs_section(lines):
@@ -374,6 +390,49 @@ def audit_coverage_gate(ci_path):
     ]
 
 
+def audit_ghcr_deploy_chain(cd_path):
+    """断言十（BF-276/MA-28）：GHCR 部署链三锚，job 块内锚定（防注释假绿 BF-169）。
+
+    ① docker job 含 org.opencontainers.image.source label（包—仓联动建联机制，
+       包名 asset-management-backend ≠ 仓库名不触发自动联动；无联动则 GITHUB_TOKEN
+       写/删包可能 403，prune 失败阻断 CD）
+    ② docker job 推送 tag 含完整 40 位 ${{ github.sha }}（prune 排除位按完整 SHA
+       精确匹配；短 SHA 填 vars.PROD_IMAGE_SHA 时排除位静默失效，生产当前版可被
+       prune 删除致回滚无镜像——RollbackSOP:82「当前镜像必在保留集内」不成立）
+    ③ prune-images job 走外部脚本 scripts/prune_ghcr_versions.py 且 env 含
+       vars.PROD_IMAGE_SHA（内联回潮即失可单测/dry-run 面）
+    """
+    cd_path = Path(cd_path)
+    blocks = _job_blocks(_jobs_section(cd_path.read_text(encoding="utf-8").splitlines()))
+    problems = []
+    docker_block = "\n".join(blocks.get("docker", []))
+    if GHCR_SOURCE_LABEL not in docker_block:
+        problems.append(
+            f"ci-cd.yml: docker job 块内缺 source label `{GHCR_SOURCE_LABEL}`"
+            "（包—仓联动建联机制消失，GITHUB_TOKEN 写/删包可能 403，MA-28①）"
+        )
+    if GHCR_FULL_SHA_TAG not in docker_block:
+        problems.append(
+            f"ci-cd.yml: docker job 块内缺完整 SHA tag `{GHCR_FULL_SHA_TAG}`"
+            "（prune 排除位精确匹配失效，MA-28②）"
+        )
+    # prune 块锚定须排除注释（BF-169 防注释同字串假绿完整口径）：独立注释行与
+    # 行内 # 后内容均不充当真实指令证据（run: echo x # script.py 的行内注释不算）。
+    prune_lines = [ln.split("#", 1)[0] for ln in blocks.get("prune-images", [])]
+    prune_block = "\n".join(prune_lines)
+    if GHCR_PRUNE_SCRIPT_MARKER not in prune_block:
+        problems.append(
+            f"ci-cd.yml: prune-images job 块内未走外部脚本 `{GHCR_PRUNE_SCRIPT_MARKER}`"
+            "（内联回潮即失可单测/dry-run 面，MA-28③；注释行不充当证据，BF-169）"
+        )
+    if GHCR_PROD_SHA_ENV_MARKER not in prune_block:
+        problems.append(
+            f"ci-cd.yml: prune-images job 块内 env 缺 `{GHCR_PROD_SHA_ENV_MARKER}`"
+            "（生产当前版排除位数据源消失，MA-28②；注释行不充当证据，BF-169）"
+        )
+    return problems
+
+
 def audit_timeouts(workflow_path):
     """断言九（BF-063 0b）：每个 job 必须声明 job 级 timeout-minutes。
 
@@ -381,6 +440,8 @@ def audit_timeouts(workflow_path):
     已逐 job 标定（前端变异 30 / 后端变异 15，常规 30–45，汇总 10）。
     job 级缺 timeout = 悬挂 job 永久占用 runner（fail-open），故必须声明。
     仅检查 job 级（4 空格缩进）；step 级（8 空格）不在此断言面。
+    【BF-276/MA-28③】扫描面扩至 ci-cd.yml 三 job（security-gate/docker/prune-images
+    原无 timeout，GHCR API 悬挂可占用 runner）。
     """
     workflow_path = Path(workflow_path)
     blocks = _job_blocks(_jobs_section(workflow_path.read_text(encoding="utf-8").splitlines()))
@@ -439,6 +500,11 @@ def main(argv=None):
             problems.extend(audit_summary_check_name(ci_path, gate_recheck_path))
         else:
             problems.append("scripts/gate_recheck.py: 文件不存在（BF-169 汇总盲区校验失效）")
+    # 【BF-276/MA-28】断言九扩面：ci-cd.yml 三 job timeout 必声明
+    if cd_path.exists():
+        problems.extend(audit_timeouts(cd_path))
+        # 断言十：GHCR 部署链三锚（docker/prune-images job 块内锚定）
+        problems.extend(audit_ghcr_deploy_chain(cd_path))
 
     if problems:
         print("[FAIL] CI 编排护栏未通过：")

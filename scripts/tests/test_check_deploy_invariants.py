@@ -28,10 +28,16 @@ PROD_OK = (
     "    environment:\n"
     "      - SECRET_KEY=${SECRET_KEY}\n"
     "      - METRICS_TOKEN=${METRICS_TOKEN:?请在 .env 中设置 METRICS_TOKEN}\n"
+    "      - REDIS_CACHE_URL=${REDIS_CACHE_URL:?REDIS_CACHE_URL required (set in .env)}\n"
 )
 PROD_REVERTED = PROD_OK.replace("METRICS_TOKEN:?", "METRICS_TOKEN:-")
 PROD_MISSING = PROD_OK.replace("      - METRICS_TOKEN=${METRICS_TOKEN:?请在 .env 中设置 METRICS_TOKEN}\n", "")
 PROD_DUP = PROD_OK + "      - METRICS_TOKEN=${METRICS_TOKEN:?dup}\n"
+# [BF-276 规则⑥] prod REDIS_CACHE_URL :? 锚红夹具
+PROD_REDIS_MISSING = PROD_OK.replace(
+    "      - REDIS_CACHE_URL=${REDIS_CACHE_URL:?REDIS_CACHE_URL required (set in .env)}\n", ""
+)
+PROD_REDIS_REVERTED = PROD_OK.replace("REDIS_CACHE_URL:?", "REDIS_CACHE_URL:-")
 
 MON_OK = (
     "  prometheus:\n"
@@ -58,8 +64,47 @@ AUTH_NO_BEARER = "# bearer_token: ${METRICS_TOKEN}\n"
 # [D-13②] healthcheck urlopen timeout 锚
 COMPOSE_OK = (
     "  backend:\n"
+    "    environment:\n"
+    "      - REDIS_CACHE_URL=redis://:${REDIS_PASSWORD:-}@redis:6379/1\n"
     "    healthcheck:\n"
     "      test: [\"CMD\", \"python\", \"-c\", \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/', timeout=3)\"]\n"
+)
+# [BF-276 规则⑥] base compose DB1 缺省锚红夹具
+COMPOSE_REDIS_DB0 = COMPOSE_OK.replace("6379/1", "6379/0")
+COMPOSE_REDIS_MISSING = COMPOSE_OK.replace(
+    "      - REDIS_CACHE_URL=redis://:${REDIS_PASSWORD:-}@redis:6379/1\n", ""
+)
+
+# [BF-276 规则⑥] production.py AST 函数锚夹具（三要件: urlsplit + ImproperlyConfigured raise）
+PRODUCTION_OK = (
+    "import os\n"
+    "from urllib.parse import urlsplit\n"
+    "from django.core.exceptions import ImproperlyConfigured\n"
+    "\n"
+    "REDIS_CACHE_URL = os.getenv('REDIS_CACHE_URL', '')\n"
+    "\n"
+    "\n"
+    "def _validate_redis_config(redis_url, cache_url, key_prefix):\n"
+    "    parts = urlsplit(cache_url)\n"
+    "    if not parts.password:\n"
+    "        raise ImproperlyConfigured('REDIS_CACHE_URL missing password')\n"
+    "\n"
+    "\n"
+    "_validate_redis_config(os.getenv('REDIS_URL', ''), REDIS_CACHE_URL, 'ams:cache')\n"
+)
+# 红夹具①: 函数名在但三要件不全（无 urlsplit 调用）
+PRODUCTION_NO_URLSPLIT = PRODUCTION_OK.replace(
+    "    parts = urlsplit(cache_url)\n", "    parts = cache_url  # no urlsplit\n"
+)
+# 红夹具②: 有 urlsplit 但无 raise
+PRODUCTION_NO_RAISE = PRODUCTION_OK.replace(
+    "        raise ImproperlyConfigured('REDIS_CACHE_URL missing password')\n",
+    "        pass  # no raise\n",
+)
+# 红夹具③: 校验逻辑藏进注释/字符串（结构锚防假绿直证——子串匹配会放行）
+PRODUCTION_COMMENT_FAKE = (
+    "# _validate_redis_config: urlsplit(cache_url) -> raise ImproperlyConfigured\n"
+    "REDIS_CACHE_URL = os.getenv('REDIS_CACHE_URL', '')\n"
 )
 COMPOSE_NO_TIMEOUT = COMPOSE_OK.replace(", timeout=3", "")
 DOCKERFILE_OK = (
@@ -71,8 +116,9 @@ DOCKERFILE_NO_TIMEOUT = DOCKERFILE_OK.replace(", timeout=3", "")
 def build_repo(tmp_path: Path, *, entrypoint: str = ENTRYPOINT_OK, prod: str = PROD_OK,
                mon: str = MON_OK, base: str = BASE_OK, auth: str = AUTH_OK,
                compose: str = COMPOSE_OK, dockerfile: str = DOCKERFILE_OK,
+               production: str = PRODUCTION_OK,
                include: tuple = ("entrypoint", "prod", "mon", "base", "auth",
-                                 "compose", "dockerfile")) -> Path:
+                                 "compose", "dockerfile", "production")) -> Path:
     root = tmp_path / "repo"
     backend = root / "asset_management_backend"
     cfg = backend / "config"
@@ -85,9 +131,11 @@ def build_repo(tmp_path: Path, *, entrypoint: str = ENTRYPOINT_OK, prod: str = P
         "auth": cfg / "prometheus.auth.yml",
         "compose": backend / "docker-compose.yml",
         "dockerfile": backend / "Dockerfile",
+        "production": cfg / "settings" / "production.py",
     }
     content = {"entrypoint": entrypoint, "prod": prod, "mon": mon, "base": base,
-               "auth": auth, "compose": compose, "dockerfile": dockerfile}
+               "auth": auth, "compose": compose, "dockerfile": dockerfile,
+               "production": production}
     for key in include:
         paths[key].write_text(content[key], encoding="utf-8")
     return root
@@ -172,6 +220,64 @@ def test_g0_decode_failure_raises_infra(tmp_path):
 def test_g0_main_exit_code_2(tmp_path, capsys):
     assert main(["--root", str(build_repo(tmp_path, include=("mon", "base", "auth")))]) == 2
     assert "护栏输入" in capsys.readouterr().out
+
+
+# ---------- 规则⑥ [BF-276/P7-5①] REDIS_CACHE_URL 部署形态三锚 ----------
+
+def test_rule6_prod_redis_missing_is_reported(tmp_path):
+    """红: prod compose 缺 REDIS_CACHE_URL :? 行 → 判红。"""
+    errors = check(build_repo(tmp_path, prod=PROD_REDIS_MISSING))
+    assert any("prod" in e and "REDIS_CACHE_URL" in e for e in errors)
+
+
+def test_rule6_prod_redis_reverted_to_default_form_is_reported(tmp_path):
+    """红: prod compose :? 回退为 :- 透传 → 判红。"""
+    errors = check(build_repo(tmp_path, prod=PROD_REDIS_REVERTED))
+    assert any("prod" in e and "REDIS_CACHE_URL" in e for e in errors)
+
+
+def test_rule6_base_redis_db0_drift_is_reported(tmp_path):
+    """红: base compose DB1 漂移为 DB0 → 判红。"""
+    errors = check(build_repo(tmp_path, compose=COMPOSE_REDIS_DB0))
+    assert any("docker-compose.yml" in e and "REDIS_CACHE_URL" in e for e in errors)
+
+
+def test_rule6_base_redis_missing_is_reported(tmp_path):
+    """红: base compose 缺 REDIS_CACHE_URL DB1 缺省行 → 判红。"""
+    errors = check(build_repo(tmp_path, compose=COMPOSE_REDIS_MISSING))
+    assert any("docker-compose.yml" in e and "REDIS_CACHE_URL" in e for e in errors)
+
+
+def test_rule6_production_validator_missing_is_reported(tmp_path):
+    """红: production.py 缺 _validate_redis_config 函数 → 判红。"""
+    errors = check(build_repo(tmp_path, production=PRODUCTION_COMMENT_FAKE))
+    assert any("_validate_redis_config" in e for e in errors)
+
+
+def test_rule6_production_validator_incomplete_is_reported(tmp_path):
+    """红: 函数在但三要件不全（无 urlsplit / 无 raise）→ 判红（逐要件归因）。
+
+    两次 build_repo 须分目录（同 tmp_path 第二次 mkdir 撞 FileExistsError）。
+    """
+    errors = check(build_repo(tmp_path / "a", production=PRODUCTION_NO_URLSPLIT))
+    assert any("三要件不全" in e and "urlsplit" in e for e in errors)
+    errors = check(build_repo(tmp_path / "b", production=PRODUCTION_NO_RAISE))
+    assert any("三要件不全" in e and "ImproperlyConfigured" in e for e in errors)
+
+
+def test_rule6_comment_string_fake_is_rejected(tmp_path):
+    """红: 校验逻辑藏进注释（子串匹配会假绿）→ AST 结构锚判红（BF-169 直证）。"""
+    errors = check(build_repo(tmp_path, production=PRODUCTION_COMMENT_FAKE))
+    assert any("_validate_redis_config" in e for e in errors)
+    # 子串匹配口径下该夹具会「通过」（注释含全部关键字）——结构锚必须判红
+    assert errors, "注释同字串假绿未被拦截（AST 结构锚失效）"
+
+
+def test_rule6_real_repo_green():
+    """真仓绿锚: 三锚齐全（prod :? / base DB1 / production.py AST 函数）。"""
+    errors = check(REPO_ROOT)
+    redis_errors = [e for e in errors if "REDIS_CACHE_URL" in e or "_validate_redis_config" in e]
+    assert redis_errors == [], f"真仓规则⑥违规: {redis_errors}"
 
 
 # ---------- 真仓绿锚 + PASS 文案锚 ----------

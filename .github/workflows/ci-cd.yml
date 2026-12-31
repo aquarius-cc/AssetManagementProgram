@@ -81,6 +81,8 @@ jobs:
       checks: read
     name: "部署门禁校验"
     runs-on: ubuntu-latest
+    # [BF-276/MA-28③] job 级 timeout：gate_recheck 默认 WAIT_SECONDS=600 + 轮询余量
+    timeout-minutes: 25
     steps:
       # 【M-01 v3.1，BF-183 3c】门禁需执行 scripts/gate_recheck.py（双名单回查），
       # 故检出根仓（脚本在根仓，无需子模块）。
@@ -147,6 +149,8 @@ jobs:
     name: Docker Build & Push
     needs: [security-gate]
     runs-on: ubuntu-latest
+    # [BF-276/MA-28③] job 级 timeout：build+push+镜像卫生断言
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -205,68 +209,24 @@ jobs:
     name: Prune Old Images (keep last 5 + latest + prod current)
     runs-on: ubuntu-latest
     needs: [docker]
+    # [BF-276/MA-28③] job 级 timeout：GHCR API 悬挂占用 runner 防线
+    timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      # [BF-276/MA-28] 内联 prune 逻辑外置为 scripts/prune_ghcr_versions.py（DR-1
+      # 单源、可单测/可 dry-run）。原内联三处隐患收口：① `prod in tags` 精确匹配
+      # 填短 SHA 时排除位静默失效→生产当前版可被删/回滚无镜像；② 不可单测/dry-run；
+      # ③ GHCR 分发延迟零命中无容差。外置后：短 SHA 前缀匹配+歧义 fail-closed /
+      # 零命中 3×5s 有界重试 / 双 404 统一 fail-closed / created_at 并列 id tie-break。
       - name: Remove old versions from GHCR (keep 5 most recent)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PKG_OWNER: ${{ github.repository_owner }}
           # 生产当前运行版本由部署流程写入 repo variable; 无值时仅按时间保留
           PROD_SHA: ${{ vars.PROD_IMAGE_SHA || '' }}
-        run: |
-          set -euo pipefail
-          KEEP=5
-          # GHCR 版本 API(GitHub REST): 用户包 = /users/{user}/packages/...
-          # (owner 实测 type=User; 若迁移至 Org 需改 /orgs/{org}/)
-          # 版本级删除: 删 version 连删其全部 tag —— 排除按 tag 成员判定,
-          # latest/生产当前命中即整版豁免; sha 与 latest 同 digest 时折叠为同一版本, 同样被豁免。
-          VER_URL="/users/${PKG_OWNER}/packages/container/asset-management-backend/versions"
-          echo "查询 GHCR 版本: ${VER_URL}"
-
-          CANDIDATES=$(gh api --paginate --slurp "${VER_URL}?per_page=100" \
-            | PROD_SHA="${PROD_SHA}" python3 -c '
-          import sys, json, os
-          prod = os.environ.get("PROD_SHA", "")
-          pages = json.load(sys.stdin)
-          versions = [v for page in pages for v in page]
-          out = []
-          for v in versions:
-              tags = set(t for t in (v.get("metadata", {}).get("container", {}).get("tags") or []) if t)
-              if "latest" in tags:
-                  continue
-              if prod and prod in tags:
-                  continue
-              out.append((v.get("created_at", ""), str(v.get("id")), ",".join(sorted(tags))))
-          out.sort(reverse=True, key=lambda x: x[0])
-          for created, vid, tg in out:
-              print("%s\t%s\t%s" % (created, vid, tg))
-          ')
-
-          TOTAL=$(printf '%s\n' "$CANDIDATES" | grep -c . || true)
-          echo "候选版本共 ${TOTAL} 个(已排除 latest 与生产当前)"
-          if [ "$TOTAL" -le "$KEEP" ]; then
-            echo "✅ 数量未超限, 无需清理"
-            exit 0
-          fi
-
-          # created_at 已倒序, 删除第 KEEP 个及之后的最旧版本
-          mapfile -t LINES <<< "$CANDIDATES"
-          FAILED=0
-          for ((i=KEEP; i<TOTAL; i++)); do
-            vid=$(printf '%s\n' "${LINES[$i]}" | cut -f2)
-            tg=$(printf '%s\n' "${LINES[$i]}" | cut -f3)
-            echo "删除过期版本: id=${vid} tags=${tg}"
-            # [BF-181 收口] 删除成功可能返回空 body(孤儿/无 tag 版本), gh api 默认 JSON 美化
-            # 解析空 body 崩溃(exit 1 误判失败); 显式 --jq 'empty' 仅以 HTTP 状态判成败
-            if ! gh api -X DELETE "/users/${PKG_OWNER}/packages/container/asset-management-backend/versions/${vid}" --jq 'empty'; then
-              echo "⚠️ 删除版本 ${vid} 失败(可能已被删或权限不足)"
-              FAILED=1
-            fi
-          done
-          if [ "$FAILED" -ne 0 ]; then
-            echo "❌ 删除失败 —— 排查包联动(包页 linked repository 是否为本仓)与 packages: write 权限"
-            exit 1
-          fi
-          echo "✅ 清理完成, 已保留最近 ${KEEP} 个版本 + latest + 生产当前版本"
+        run: python3 scripts/prune_ghcr_versions.py
 
   # =============================================================================
   # 部署到预发布环境 —— 决策记录(BF-005): staging 从未落地(原为 echo 占位),

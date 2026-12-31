@@ -14054,3 +14054,58 @@ BF-264 §五（:13453）登记 17 条 `ENVELOPE_NO_BODY_OPERATIONS` 端点，经
 BF-264（§五残留段来源，:13453）、BF-265（移出 department_employees_list 先例 + 悬空 $ref 教训）、BF-271 R1（反向集合等值锁范式）、BF-253/BF-259（信封名单历史轨迹）；OS-5（双向红线）/ OS-6（校对义务）/ OS-7（契约护栏 + 反向护栏）/ OS-8（信封后处理与名单）；DR-1（键名单源）/ DR-5（行数红线）/ CT-4（先红后绿 + 破坏性复验）/ CT-7（CI 权威）；`core/envelope_schema.py` / `core/department_scope.py` / `apps/usermanagement/selectors.py` / `apps/authusermanagement/services.py`。**明确不做**：operation_id 显式钉住（FBV/action 自动生成稳定，钉住反增漂移面）、404 声明（运行时 error_response 分支不在 spectacular 推断面）、token-verify 运行时改动（B2 方案触发 §1.3 另案）、前端任何改动、父仓在途未跟踪文档（BF-268 先例排除）、gitlink（父仓永不暂存 gitlink，随子模块提交后跟进）。
 
 *登记人：AtomCode ｜ 状态：【已关闭】，2026-12-31（首批 14 条声明面收口 + 名单 16→2 + 护栏上提；后端子模块 + 父仓文档同批；push 待用户执行，CI 权威回查随盯；二批 BF-27x 预留）*
+
+---
+
+## BF-276【收口中】P7-5 缓存部署形态 fail-closed 加固 + MA-28 GHCR prune 外置与 PROD_IMAGE_SHA 排除位收口——production.py 形态校验 + 部署护栏规则⑥ + verify_cache_deploy 预检/冒烟 + prune_ghcr_versions 外置 + CI 编排断言十｜来源：docs/BugFixed/生产窗口证据清单模板-BF262.md:80-96（P7-5 六项全 ☐）+:124-131（MA-28 两项显式 ☐）+ docs/Review/ExpiredAuditReport/遗留问题清单20261217.md:79/:84 口径一致
+
+> **登记口径**：生产窗口待办 P7-5/MA-28 之代码侧加固批——两项性质为「代码侧已落地、生产窗口实机证据未回填」（历史留痕 :11856 记 M10 部署窗口未执行、:4439 记 GHCR 包页联动未确认/prune DELETE 分支从未实跑），本批收口代码与模板层会在窗口期导致失败或假绿的隐患，**不代跑窗口实机证据、不翻牌模板**（翻牌仍须按证据清单实机回填，沿 BF-273 先例）。**编号登记前重扫**：活账本最新 BF-275（:14005【已关闭】，代码自引 9+ 处 + 账本条目在案待提交），BF-276 全仓 grep 零命中空闲——本批取 **BF-276**；BF-275 二批预留「BF-27x」为模糊占位（:14019/:14048），本条实取 BF-276，二批落地须重扫避让（建议顺延 BF-277）。G-11 纪律：本条目主题词与受限措辞不同行共存。
+
+### 一、问题与定性（P2·部署/CI 基础设施）
+
+**P7-5 段（缓存部署形态）**：① `config/settings/production.py:127-142` 只判 `REDIS_CACHE_URL` 非空——`.env.example:42` 默认 `redis://localhost:6379/1` 拷贝即过 `docker-compose.prod.yml:39` 的 `:?`，但容器内 localhost 无 Redis 且 `/health/` 不探缓存，启动与 healthcheck 全绿而登录/限流首次 `cache.get` 即抛连接错误（fail-closed 只挡「缺失」不挡「错配」）；② `Dockerfile:56` 单进程 Daphne（无 `--workers`）+ `docker-compose.yml:15` 固定 container_name——模板「跨 worker 第 5 次即锁定」无法真实多进程复现，单进程下退化为 LocMemCache 也会通过判据 #5，须靠 #4+#6 联合判真；③ `check_deploy_invariants.py` 未锁 `REDIS_CACHE_URL` 形态（对比 METRICS_TOKEN 规则③），无部署预检脚本，CI 无法拦截配置回退；④ `core/throttles.py:58` 键含明文 username/IP，模板 #6 用 redis-cli 检索若留痕原始输出违反 BF-261 R6 PII 掩码纪律。
+
+**MA-28 段（GHCR 包—仓联动与排除位）**：① `ci-cd.yml:177-178` 有 `org.opencontainers.image.source` label 但包页 linked repository 未证实、DELETE 权限未实跑——未建联时 GITHUB_TOKEN 写/删包可能 403，prune 失败阻断 CD；② `ci-cd.yml:236` `if prod and prod in tags` 精确匹配而推送 tag 是 40 位 `${{ github.sha }}`（:181），变量未规定格式、文档习惯 7 位短 SHA——填短 SHA 时排除位静默失效，生产当前版被 ≥5 个新版本挤出即被 prune 删除，`docs/RollbackSOP.md:82`「当前镜像必在保留集内」不成立、回滚无镜像；③ `scripts/tests` 对 label/prune 零护栏，`check_ci_orchestration.py:377-392` 断言九仅扫 ci.yml，ci-cd.yml 三 job 均无 timeout-minutes——改动可静默回潮、GHCR API 悬挂占用 runner。
+
+### 二、裁定（§5.2，用户 2026-12-31 多轮封版拍板）
+
+| 项 | 决定 |
+|---|---|
+| 编号/版本 | BF-276（BF-275 已占用）/ AGENTS v3.10.2→v3.10.3（patch 位） |
+| 登记面 | 收敛四项：活账本本条 + AGENTS 头/§10 + check_deploy_invariants.py docstring/help 规则⑥ + check_ci_orchestration.py docstring/help 断言十（BR-D1 在 Rules_Fiels 零命中实证，Rules_Fiels 落文项删除） |
+| gen_tokens.py:20 | 改 `config.settings.development`（继承 base、仍连预发 DB、不触 production Redis fail-closed；:27-28 localhost 默认保留） |
+| smoke 执行形态 | 宿主机驱动 + 两次 `docker compose exec -T web python -`（stdin 送脚本，容器内两独立进程）；显式双 `-f`，不加 `--project-directory`（Compose V2 以首个 `-f` 目录为项目目录并读该目录 `.env`） |
+| 提交纪律 | 子模块先行推送 + ls-remote 确认 → 父仓 gitlink bump 再推（BF-274「not our ref」教训）；提交由用户手动执行（BF-270 本机守卫拒写 index 实证） |
+
+### 三、实施落点（封版清单，代码侧）
+
+**批 1（P7-5，子模块 + 父仓 + gitlink 原子批）**：1a `production.py` 新增 `_validate_redis_config()`（+ `_parse_redis_url()` helper，模块导入调用）——scheme∈{redis,rediss}/host/port 一致/密码 unquote 后比较/缓存密码非空/缓存 DB 强制=1/hostname 拒 localhost·127.0.0.1·::1/KEY_PREFIX 非空，违例抛 ImproperlyConfigured 消息禁回显 URL/密码，BR-4 ≤50 逻辑行/C90 ≤10 拆分；1b `test_production_settings.py` 夹具 host 改 `redis:6379` + :147 弱断言收紧（hostname/port/DB/密码非空）+ 5 类负向锚（localhost/DB0/DB2/无密码/密码漂移）+ percent-encoding 正向锚；1c `check_deploy_invariants.py` 规则⑥三锚（prod `:?` 唯一/base 6379/1 唯一/production.py AST 函数锚）+ `build_repo` 夹具扩展红绿；1d 新建根仓 `scripts/verify_cache_deploy.py`（≤500 逻辑行，--preflight 消费 compose config JSON/G-0 exit 2/禁落盘/脱敏/is_placeholder 占位拦截 + --smoke 两独立进程父写子读/UUID 键 `ams:cache:deploy-smoke:<uuid>` 禁碰 login_fail_*）+ `scripts/tests/test_verify_cache_deploy.py`；1e `gen_tokens.py:20` 改 development；1f `ci.yml:149-150` dummy Redis env 同步（同 commit，否则 api-schema-check/oasdiff 全红）；子模块 `.env.example:39-42` 生产示例 + `DEPLOYMENT.md:77-79` 校验清单补 REDIS_CACHE_URL。
+
+**批 2（MA-28，父仓）**：2a 新建 `scripts/prune_ghcr_versions.py`（≤500 行，纯函数/subprocess 分层；PROD_SHA 40/≥7 hex 统一小写、非法 exit 2、空值警告；latest 豁免 + 精确/前缀匹配 40-hex tag + ≥2 tag 命中同一前缀 fail-closed；非空零命中 3×5s 有界重试后 fail-closed 附恢复步骤；users→orgs 404 回退、双 404 统一 fail-closed 消息并列两种可能；保留 5+latest+生产当前、排序键 (created_at, int(version_id) tie-break；--dry-run；DELETE 走 `gh api -X DELETE --jq 'empty'` BF-181 语义）；2b `ci-cd.yml` 三 job timeout（security-gate 25/docker 30/prune 15）+ prune step 外置保留 `vars.PROD_IMAGE_SHA` env；2c `check_ci_orchestration.py` audit_timeouts 扩 cd_path + 断言十（docker/prune job 块内锚定 source label/完整 SHA tag/外部 prune 脚本+env）+ cd 夹具同步；2d `scripts/tests/test_prune_ghcr_versions.py` ≥10 态。
+
+**批 3（文档收口，父仓）**：模板 BF262 加法订正（#0 preflight PASS/#3 非真滚动/#5 联合判据/#6 禁 PII/MA-28 40 位 SHA/窗口命令序列含建联包元数据端点/五项证据列）+ `RollbackSOP.md:15/:72-75/:82` 三处（PROD_IMAGE_SHA 格式/prune fail-closed/保留集成立前提）。
+
+### 四、行为变更段（有意收紧，登记明示）
+
+- **dev compose 收紧**：`docker-compose.yml:35` 本地栈亦走 production settings，:43 `REDIS_CACHE_URL` 缺密码缺省 `${REDIS_PASSWORD:-}`——REDIS_PASSWORD 未设时 1a 拒绝启动。属有意收紧（未改密码的 .env.example 拷贝正是 P7-5 靶心），非回归。
+- **ci.yml api-schema-check dummy 化**：:149-150 改 `redis://:ci-dummy-redis-pass@redis:6379/0|/1`（spectacular 不连 Redis，dummy 仅满足形态校验；沿 :151-153 BF-262 dummy METRICS_TOKEN 先例）。
+- **loadtest gen_tokens 设置模块切换**：production→development，预发压测 token 生成不再触 production Redis fail-closed。
+
+### 五、验证与边界
+
+**验证矩阵（阶段 4，2026-12-31 本地实跑，权威以 CI 为准 CT-7）**：
+- config/tests `test_production_settings.py` **35 passed**（含 TestRedisFormFailClosed 7 例：5 负向 + percent-encoding 正向 + 夹具收紧；先红后绿——helper `.value` 属性误用与环回检查顺序两轮修正后全绿）。
+- scripts/tests 全量 **380 passed**（含 test_check_deploy_invariants 26 / test_verify_cache_deploy 25 / test_prune_ghcr_versions 12+ / test_ci_orchestration 断言十 8 例）。
+- 五护栏直跑全 rc=0：check_deploy_invariants（规则⑥三锚 PASS）/ check_ci_orchestration（断言九扩 cd_path + 断言十 PASS）/ check_ledger_consistency / check_stale_pending / check_duplicate_invariants。
+- 本地同款 dummy env spectacular `--validate` **exit 0**（1a+1f 联合直证：settings 导入成功，形态校验不破坏 schema 生成；16 warnings/6 errors 为既存基线漂移非本批引入）。
+- 两新脚本干跑：verify_cache_deploy --preflight G-0 exit 2 + 合法形态 exit 0 + 环回/占位 exit 1；prune_ghcr_versions --dry-run 缺 PKG_OWNER exit 2 + gh 缺失 exit 1（fail-closed）。
+- 后端改动面 ruff check/format **全绿**（3 files）；长度护栏 test_scripts_length_guard **3 passed**（两新脚本 ≤500 逻辑行）。
+
+**窗口实机证据不代跑**：smoke 实跑 / gh api 建联核实（包元数据端点 `/users/{owner}/packages/container/asset-management-backend --jq '.repository.full_name'`，非 `/versions`）/ DELETE 正证 / 模板七项+两项回填翻牌，需生产主机与 GHCR 权限，留待窗口；本条【收口中】，证据回填后才置【已关闭】。
+**PII 纪律**：prune 日志与模板留痕一律脱敏（禁明文 username/IP/密码）；preflight 输出密码打码。
+
+### 六、关联
+
+BF-262（证据清单模板来源）、BF-273（窗口验收前置缺口收口先例 + 【待验证】不代翻牌口径）、BF-261（R6 PII 掩码纪律）、BF-181（`--jq 'empty'` 空 body 删除判定）、BF-169（块内锚定防注释假绿）、BF-190（METRICS_TOKEN 形态矩阵先例）、BF-063（job timeout 断言九先例）、BF-270（gitlink 时序 + 本机守卫拒写 index 纪律）、BF-274（子模块先行推送教训）、BF-275（编号占用 + gitlink 跟进先例）；`config/settings/production.py` / `core/throttles.py` / `scripts/check_deploy_invariants.py` / `scripts/check_ci_orchestration.py` / `.github/workflows/ci-cd.yml`。**明确不做**：窗口实机证据代跑、模板翻牌、Daphne 多 worker 改造（单进程判据靠 #4+#6 联合 + smoke 跨进程可见性弥补）、throttles.py 键格式改动（PII 纪律靠模板 #6 留痕口径收口）。
+
+*登记人：AtomCode ｜ 状态：【收口中】，2026-12-31（代码侧封版落地；窗口实机证据回填后翻牌【已关闭】）*

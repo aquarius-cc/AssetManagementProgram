@@ -451,3 +451,116 @@ def test_real_repo_service_report_form_static_green():
     for old in ("pytest --cov=apps.assetmanagement.services", "pytest --cov=apps.authusermanagement.services",
                 "pytest --cov=apps.usermanagement.services", "pytest --cov=apps.unregisteredasset.services"):
         assert old not in text, f"旧全量重跑写法回潮：{old}"
+
+
+# ==================== BF-276/MA-28：断言十 GHCR 部署链三锚 ====================
+
+CD_GHCR_FORM = """name: CD Pipeline
+
+on:
+  workflow_run:
+    workflows: ["CI Pipeline"]
+    types: [completed]
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: docker/build-push-action@v5
+        with:
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ghcr.io/aquarius-cc/asset-management-backend:latest
+            ghcr.io/aquarius-cc/asset-management-backend:${{ github.sha }}
+
+  prune-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [docker]
+    steps:
+      - name: prune
+        env:
+          PROD_SHA: ${{ vars.PROD_IMAGE_SHA || '' }}
+        run: python3 scripts/prune_ghcr_versions.py
+"""
+
+
+def test_ghcr_chain_green(tmp_path):
+    """正样本（BF-276 落地形态）：三锚齐全 → 断言十绿。"""
+    p = write(tmp_path / ".github" / "workflows" / "ci-cd.yml", CD_GHCR_FORM)
+    assert guard.audit_ghcr_deploy_chain(p) == []
+
+
+def test_ghcr_source_label_missing_red(tmp_path):
+    """证红（MA-28①）：docker job 块内缺 source label → 红。"""
+    text = CD_GHCR_FORM.replace(
+        "          labels: |\n            org.opencontainers.image.source=https://github.com/${{ github.repository }}\n",
+        "",
+    )
+    p = write(tmp_path / ".github" / "workflows" / "ci-cd.yml", text)
+    problems = guard.audit_ghcr_deploy_chain(p)
+    assert any("source label" in item for item in problems)
+
+
+def test_ghcr_full_sha_tag_missing_red(tmp_path):
+    """证红（MA-28②）：docker job 块内缺完整 SHA tag → 红。"""
+    text = CD_GHCR_FORM.replace(
+        "            ghcr.io/aquarius-cc/asset-management-backend:${{ github.sha }}\n", ""
+    )
+    p = write(tmp_path / ".github" / "workflows" / "ci-cd.yml", text)
+    problems = guard.audit_ghcr_deploy_chain(p)
+    assert any("完整 SHA tag" in item for item in problems)
+
+
+def test_ghcr_prune_inline_red(tmp_path):
+    """证红（MA-28③）：prune-images 内联回潮（未走外部脚本）→ 红。"""
+    text = CD_GHCR_FORM.replace(
+        "        run: python3 scripts/prune_ghcr_versions.py",
+        "        run: |\n          gh api --paginate --slurp ... | python3 -c '...'",
+    )
+    p = write(tmp_path / ".github" / "workflows" / "ci-cd.yml", text)
+    problems = guard.audit_ghcr_deploy_chain(p)
+    assert any("外部脚本" in item for item in problems)
+
+
+def test_ghcr_prod_sha_env_missing_red(tmp_path):
+    """证红（MA-28②）：prune-images env 缺 vars.PROD_IMAGE_SHA → 红。"""
+    text = CD_GHCR_FORM.replace(
+        "          PROD_SHA: ${{ vars.PROD_IMAGE_SHA || '' }}\n", ""
+    )
+    p = write(tmp_path / ".github" / "workflows" / "ci-cd.yml", text)
+    problems = guard.audit_ghcr_deploy_chain(p)
+    assert any("PROD_IMAGE_SHA" in item for item in problems)
+
+
+def test_ghcr_comment_fake_is_rejected(tmp_path):
+    """证红（BF-169 防注释假绿）：三锚字串藏进注释行 → job 块内锚定仍须命中真实
+    指令；本夹具把 label/tag/script 全移入注释，断言十必须判红。"""
+    text = CD_GHCR_FORM.replace(
+        "            org.opencontainers.image.source=https://github.com/${{ github.repository }}",
+        "            # org.opencontainers.image.source=https://github.com/other/repo",
+    ).replace(
+        "            ghcr.io/aquarius-cc/asset-management-backend:${{ github.sha }}",
+        "            # ghcr.io/aquarius-cc/asset-management-backend:shortsha",
+    ).replace(
+        "        run: python3 scripts/prune_ghcr_versions.py",
+        "        run: echo inline  # scripts/prune_ghcr_versions.py 注释不算",
+    )
+    p = write(tmp_path / ".github" / "workflows" / "ci-cd.yml", text)
+    problems = guard.audit_ghcr_deploy_chain(p)
+    # 注释里的 script 路径不算数——prune 块内无真实外部脚本调用 → 红
+    assert any("外部脚本" in item for item in problems)
+
+
+def test_real_repo_ghcr_chain_green():
+    """真仓正样本（BF-276 落地后状态）：ci-cd.yml 三锚齐全。"""
+    root = Path(guard.__file__).resolve().parent.parent
+    assert guard.audit_ghcr_deploy_chain(root / ".github" / "workflows" / "ci-cd.yml") == []
+
+
+def test_real_repo_cd_timeouts_green():
+    """真仓绿锚（BF-276 断言九扩面）：ci-cd.yml 三 job 均声明 job 级 timeout。"""
+    root = Path(guard.__file__).resolve().parent.parent
+    assert guard.audit_timeouts(root / ".github" / "workflows" / "ci-cd.yml") == []
