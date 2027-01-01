@@ -14115,6 +14115,20 @@ BF-264（§五残留段来源，:13453）、BF-265（移出 department_employees
 
 不动 `_EXTRA_WHITELIST`、TLS 模板、4401/4403 判据、BF-275 二批指针；零迁移、零 schema 漂移、零 API 契约变更、零前端契约变更；不代翻 BF-002~005；不触碰 BF-276 文件；不暂存未跟踪文档 `docs/新增合同-资料文件上传下载功能.md`。
 
+### 六、CI 红转绿链补记（2027-01-01，BF-279 批追加，经用户拍板补记）
+
+**定性**：本批推送后父仓 CI 两连红——`4a47cc8` 本批体（run 53064555920）与 `93b6343` BF-279 docs 批（run 53134037199，继承非引入），红点 backend-lint ruff + frontend-format Prettier，测试面 job 全 skipped 非测试红。根因两层：
+
+1. **父仓 gitlink 滞后**（BF-274 时序陷阱同款变体）：子模块侧修复提交已推送（backend `5f18ed2` 修 `core/tests/test_log_hygiene.py:440` W293 / vue `533c487` 修 `useNotificationConnection.spec.ts` Prettier 格式），但父仓 gitlink 跟进提交漏落，CI 仍按旧 gitlink `1ef134f`/`909e2ac` 检出含违规代码。
+2. **前修复不完整 + 验证误证**：`5f18ed2` 仅修 7 条 ruff 中 1 条（unsafe fix W293），漏 6 条 auto-fixable（`test_groups.py` F401 pytest 未用/W293×2/W292 EOF 缺换行 + `test_ws_consumer.py` F401 re_path 未用/F541 无占位 f-string）；其「ruff 全绿」声明系误证——CI 同款命令 `ruff check .` 在该 SHA 仍红，疑为在父仓根目录跑 ruff 未扫 `apps/`。另 CI ruff job 为**双步骤**（`ci.yml:36` `ruff check .` + `:38` `ruff format --check .`，ruff 钉版 0.17.1 经 dev.txt），format 步骤因 check 先红被跳过，2 文件格式漂移（切片间距/嵌套 def 前空行）从未暴露。§三验证矩阵「本批限定文件」口径与 CI 全仓口径之差即漂移漏网处。
+
+**修复链**（全部零语义变更，diff 目验在案）：
+- `4aa50e8` 父仓 gitlink 跟进①（推进至 `5f18ed2`/`533c487`）→ CI 仍红（run 53146658500：ruff 余 6 条，Prettier 已绿）
+- backend 子模块 `d052df7` 收口：`ruff check --fix` 7 条（6 检出 + 1 修复级联暴露）+ `ruff format` 2 文件；**六重验证全绿**（check / format 566 files / BR-4 / BR-6 / C90 max-complexity=10 / pytest 两文件 44 passed 98s——44 与本批 §三原计数一致）
+- `7faca84` 父仓 gitlink 跟进②（推进至 `d052df7`）→ **CI Pipeline run 53151435368 全 16 job 绿**（此前 skipped 的 backend-test+覆盖率 / backend-mutation / oasdiff / B4 / M-3 配套全部真跑通过）+ **CD Pipeline run 53154761727 全 3 job 绿**（部署门禁校验 + Docker Build & Push + Prune——本 commit 无独立部署 job，生产环境未因本次 lint 修复发生实际变更）
+
+**教训登记**：① CI 多步骤 job 前步红致后续步骤 skipped 时，后步状态未知——修复前步红后须主动本地复跑全部后续步骤同款命令；② 本地 lint 验证须在子模块目录以 CI 同款全仓命令（`ruff check .` / `ruff format --check .`）执行，父仓根目录跑 ruff 会假绿；③ gitlink 跟进提交必须与子模块修复推送**同批落**，留待下批必红（BF-274 变体，已记忆登记）。
+
 ---
 
 *登记人：AtomCode ｜ 状态：【待验证】，2027-01-01（13 文件代码已落地 + 本地验证矩阵全绿；翻牌须按订正后证据清单 P7-1 生产窗口实机回填六项判据并登记证据链接，本条不代翻 BF-002）*
