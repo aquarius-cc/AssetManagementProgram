@@ -14058,6 +14058,69 @@ BF-264（§五残留段来源，:13453）、BF-265（移出 department_employees
 
 ---
 
+## BF-278【待验证】P7-1 WebSocket 通知连通性生产窗口取证前置——后端日志可见性三层补齐 + groups.py 群组名单源单源 + routing [^/]+ 三类工号兼容 + HTTP 模板 CSP ws:// 追加 + 前端 encodeURIComponent + 回归屏障与两层日志锚｜来源：docs/BugFixed/生产窗口证据清单模板-BF262.md:10-23（P7-1 六项全 ☐）+ BF-002:91【待验证】收口前置
+
+> **登记口径**：P7-1 生产窗口取证之代码侧加固批——BF-002【待验证】（:91）主因已修（BF-002 subprotocol 回显落地），但窗口实机取证前存在 5 处实质缺口会在取证期制造假绿或阻断验收：① 后端日志零可见性（WS connected/rejected 有日志但投递/推送成功路径无 INFO 留痕，P7-1 #6 跨进程组播判据无法锚定）；② 群组名单源三处裸拼接（consumer.py:65、notification_service.py:38/:244 各自 f-string 拼接，任一处回退即破坏 DR-1 单源）；③ routing.py:12 `\w+` 不匹配连字符/点号/中文工号（EMP-B1 等形态路由即败）；④ HTTP 模板四处 CSP 缺 `ws://${DOMAIN}`（HTTP 引导态 WebSocket 被 CSP 拦截）；⑤ 前端 jobcode 未编码（特殊字符破坏 URL 结构）。本批收口代码与测试层会在取证期导致失败或假绿的隐患，**不代跑窗口实机证据、不翻牌 BF-002**（翻牌仍须按证据清单 P7-1 实机回填六项判据）。**编号登记前重扫**：活账本最新 BF-276（:14061【收口中】），BF-277 预留给 BF-275 二批（:14063 登记口径），BF-278 全仓 grep 零命中空闲——本批取 **BF-278**。G-11 纪律：本条目主题词与受限措辞不同行共存。
+
+### 一、修复清单（13 文件 = 子模块 asset_management_backend 9 + 子模块 vue-assetmanagement 2 + 父仓 2）
+
+**子模块 asset_management_backend（9 文件）**：
+1. `config/settings/base.py` LOGGING["loggers"] 新增 `"apps.notification": {"level": "INFO"}`（不挂 handler、propagate 默认 True，经 root console/file 落盘；root WARNING 不拦截已传播记录）
+2. `apps/notification/consumer.py` `notification()` 投递成功补 `logger.info("WS notification delivered id=%s", ...)`（ID 只进 message 文本、零 extra、禁 JWT）
+3. `apps/notification/services/notification_service.py` `push_notification_ws`（:37 后）与 `send_notification`（:243 后）各补 `WS push dispatched id=%s` 同形态 INFO
+4. `apps/notification/groups.py` **新建**：`notification_group_name(jobcode)` 群组名单源单函数——fast-path 三条件（ASCII 字符集 `[A-Za-z0-9_.-]+`／`14+len(jobcode)<100`／非 `h_` 开头）全过直拼，否则 `notifications_h_<sha256(jobcode)>`（总长 80）；85 直拼、86 起哈希；不相交性=第三条件排除 + sha256 抗碰撞
+5. `apps/notification/routing.py:12` `(?P<jobcode>\w+)` → `(?P<jobcode>[^/]+)`，保留尾部 `/$`
+6. `apps/notification/consumer.py:65` + `notification_service.py:38/:244` 三处裸拼接改调 helper（DR-1 单源）
+7. `apps/notification/tests/test_ws_consumer.py` 删自定义 `WS_URL_PATTERN`（:30），`:34 _app()` 与 `:494 _make_trace_comm()` 改用真实 `websocket_urlpatterns`（后者保留 TraceContextASGIMiddleware 包裹）；新增用例：① 握手成功且 `response["subprotocol"] == token`；② EMP-B1 连字符/点号/中文工号路由匹配（测试传已解码 Unicode path）；③ no-token/jobcode-mismatch caplog 拒绝日志；④ 推送/投递成功日志 message 形态断言；⑤ 群组名单源回归屏障（服务端 h_ 开头工号 mock channel layer 断言实际 group_send 群组名等于 helper 输出；消费端 h_ 开头工号 WS 连接后断言 helper 输出与裸拼接不相等）
+8. `apps/notification/tests/test_groups.py` **新建**：85/86 边界断言、fast-path 与 hash 输出不相交断言（h_ 开头/纯 hex/非法字符三类样本）、非法字符集断言
+9. `config/tests/test_production_settings.py` 静态锚：`production.LOGGING["loggers"]["apps.notification"] == {"level": "INFO"}`（整条 entry 相等）；`core/tests/test_log_hygiene.py` 运行时行为锚：默认测试 settings（development 经 base 继承）下 `logging.getLogger("apps.notification.consumer").getEffectiveLevel() == logging.INFO`
+
+**子模块 vue-assetmanagement（2 文件）**：
+10. `src/composables/useNotificationConnection.ts:113` jobcode 执行 `encodeURIComponent`
+11. `src/composables/__tests__/useNotificationConnection.spec.ts` 补 `-`/点号/中文/`#`/`?` 五形态编码断言（MockWebSocket.last 已捕获 URL）；既有 EMP001 断言不动
+
+**父仓（2 文件）**：
+12. `docker/nginx/conf.d/default-http.conf.tpl` 四处（:20/:22 注释态 enforce 行/:172/:184）connect-src 追加 ` ws://${DOMAIN}`；TLS 模板 default.conf.tpl 不动
+13. `AGENTS.md` v3.10.3→v3.10.4（头 + §10 变更日志）；`docs/BugFixed/生产窗口证据清单模板-BF262.md:12` `consumer.py:94` 陈旧行号改符号引用（实际 accept 在 :93）、`:21` P7-1 #6 证据形态补 `WS push dispatched id=` / `WS notification delivered id=` 两关键字
+
+### 二、瞬态副作用与不支持形态登记
+
+**瞬态副作用**：模型 `auth_username max_length=150`（models.py:122），fast-path 界 85 为保守值（14+85=99<100），86~150 字符及 h_ 前缀/非法字符/Unicode 数字工号群组名变化——channels 群组瞬态、重连即按新名重入组，无持久化负担。
+
+**不支持形态**（前端编码救不了，账本登记）：
+- 工号含 `/`：编码后 %2F 经 Daphne 解码仍无法过 `[^/]+` 路由
+- 工号恰为 `.` / `..`：浏览器/Nginx dot-segment 路径归一化吃掉（`/ws/notifications/./` → `/ws/notifications/`，jobcode 段为空，路由不匹配）
+
+### 三、验证矩阵（本批限定文件）
+
+**后端**：`ruff check` + `ruff format --check` + `mypy`（本批 5 文件）；`pytest apps/notification/tests/test_groups.py apps/notification/tests/test_ws_consumer.py -xvs`（44 passed）；回归四文件 `test_production_settings.py`/`test_json_formatter.py`/`test_log_hygiene.py`/`test_logging_console_trace.py`（73 passed）；`makemigrations --check --dry-run`（零迁移）；api-schema-baseline.json 零 diff（⚠️ 既有漂移：当前 schema 22952 行 vs 基线 29452 行，非本批引入，BF-278 零 API 契约变更，登记为已知问题不阻断交付）。
+
+**前端**：`npm run type-check`（--build 口径）；`npm run lint:ci`；`npm run format:check`；`npm test -- useNotificationConnection.spec.ts`（16 passed，五形态编码断言全绿）。
+
+### 四、阶段 C 生产窗口 P7-1 取证（人工，不代跑）
+
+**预检**：web 容器 CHANNEL_LAYERS=RedisChannelLayer 且 REDIS_URL 指 DB0；nginx -t + CSP 头双查（HTTP 态页面响应头含 `ws://${DOMAIN}`）。
+
+**六项判据**（翻牌 BF-002【已关闭】前提）：
+1. 浏览器 WS 握手 101 + Sec-WebSocket-Protocol 回显（截图+HAR 脱敏）
+2. 后端日志 `WS connected`
+3. 无 token → HTTP 403 握手拒绝 + 日志 `WS rejected: missing token`（不得回退为 4401）
+4. 伪造 jobcode → HTTP 403 + 日志 `WS rejected: jobcode mismatch`（不得改 accept-then-close）
+5. nginx Upgrade 透传（access.log 101 + 响应头）
+6. 跨进程组播：docker exec web python manage.py shell 独立进程 A 调 push_notification_ws，B 为持浏览器连接的 daphne 进程；A/B 两条日志时序（含 `WS push dispatched id=` / `WS notification delivered id=`）+ 浏览器实收（可选 redis-cli -n 0 查 asgi:group:notifications_*）
+
+六项全回填并登记证据链接后方可翻 BF-002【已关闭】；任一失败维持【待验证】+[HALT]。
+
+### 五、明确不做（红线）
+
+不动 `_EXTRA_WHITELIST`、TLS 模板、4401/4403 判据、BF-275 二批指针；零迁移、零 schema 漂移、零 API 契约变更、零前端契约变更；不代翻 BF-002~005；不触碰 BF-276 文件；不暂存未跟踪文档 `docs/新增合同-资料文件上传下载功能.md`。
+
+---
+
+*登记人：AtomCode ｜ 状态：【待验证】，2027-01-01（13 文件代码已落地 + 本地验证矩阵全绿；翻牌须按订正后证据清单 P7-1 生产窗口实机回填六项判据并登记证据链接，本条不代翻 BF-002）*
+
+---
+
 ## BF-276【收口中】P7-5 缓存部署形态 fail-closed 加固 + MA-28 GHCR prune 外置与 PROD_IMAGE_SHA 排除位收口——production.py 形态校验 + 部署护栏规则⑥ + verify_cache_deploy 预检/冒烟 + prune_ghcr_versions 外置 + CI 编排断言十｜来源：docs/BugFixed/生产窗口证据清单模板-BF262.md:80-96（P7-5 六项全 ☐）+:124-131（MA-28 两项显式 ☐）+ docs/Review/ExpiredAuditReport/遗留问题清单20261217.md:79/:84 口径一致
 
 > **登记口径**：生产窗口待办 P7-5/MA-28 之代码侧加固批——两项性质为「代码侧已落地、生产窗口实机证据未回填」（历史留痕 :11856 记 M10 部署窗口未执行、:4439 记 GHCR 包页联动未确认/prune DELETE 分支从未实跑），本批收口代码与模板层会在窗口期导致失败或假绿的隐患，**不代跑窗口实机证据、不翻牌模板**（翻牌仍须按证据清单实机回填，沿 BF-273 先例）。**编号登记前重扫**：活账本最新 BF-275（:14005【已关闭】，代码自引 9+ 处 + 账本条目在案待提交），BF-276 全仓 grep 零命中空闲——本批取 **BF-276**；BF-275 二批预留「BF-27x」为模糊占位（:14019/:14048），本条实取 BF-276，二批落地须重扫避让（建议顺延 BF-277）。G-11 纪律：本条目主题词与受限措辞不同行共存。
